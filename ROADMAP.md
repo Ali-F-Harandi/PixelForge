@@ -57,10 +57,10 @@ Goal: the application itself looks like a pixel-art tool, not a generic app.
 - [x] Web: PNG download in the browser (`png_write` wasm export + Download button), hover messages
   only when the cell changes (was rebuilding on every pointer move), and one overlay canvas for
   grid + hover + selection instead of per-row grid strokes (web lag fix)
-- [ ] Filled rectangle / ellipse, brush size 1–4 px, X-symmetry
+- [x] Filled rectangle / ellipse (FILL toggle / `F`), brush size 1–4 px (header buttons or `1`–`4`), X-symmetry (SYM / `M`)
+- [x] Selection clips drawing (paint only inside the marquee)
 - [ ] Replace-colour and shading tools
 - [ ] Pan and zoom controls (wheel, +/-/0, fit to window)
-- [ ] Selection clips drawing (paint only inside the marquee)
 
 ## Stage 4 — Files and formats — in progress
 
@@ -68,7 +68,7 @@ Goal: the application itself looks like a pixel-art tool, not a generic app.
 - [x] Export: current frame PNG, sprite sheet (`spritesheet.png`, frames side by side), PNG sequence (`sprite_N.png`)
 - [x] Open PNG as a sprite: 8-bit RGB/RGBA decode (inflate + PNG filters 0–4), nearest-palette mapping, top-left 32x32
 - [x] FILE row in the UI: PNG · SHEET · SEQ · SAVE PXF · OPEN PXF · OPEN PNG
-- [ ] New sprite dialog (16x16 / 32x32 / 64x64 / custom) + resize canvas (`W`/`H` are still constant 32)
+- [ ] New sprite dialog (16x16 / 32x32 / 64x64 / custom) + resize canvas (`W`/`H` are still constant 32) — big refactor, next
 - [ ] Project palette stored in the .pxf (currently the fixed PICO-8 palette)
 
 ## Stage 5 — Animation workflow — in progress

@@ -112,6 +112,51 @@ pub fn draw_ellipse(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) 
     }
 }
 
+/// Filled rectangle (inclusive corners).
+pub fn fill_rect(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
+    let x0 = if ax < bx { ax } else { bx }
+    let x1 = if ax < bx { bx } else { ax }
+    let y0 = if ay < by { ay } else { by }
+    let y1 = if ay < by { by } else { ay }
+    let y = y0
+    while y <= y1 {
+        let x = x0
+        while x <= x1 {
+            set_px(mut px, x, y, v)
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Filled ellipse (scanline fill over the same inscribed ellipse as draw_ellipse).
+pub fn fill_ellipse(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
+    let x0 = if ax < bx { ax } else { bx }
+    let x1 = if ax < bx { bx } else { ax }
+    let y0 = if ay < by { ay } else { by }
+    let y1 = if ay < by { by } else { ay }
+    let cx = (x0 + x1).to_f32() * 0.5
+    let cy = (y0 + y1).to_f32() * 0.5
+    let rx = std.f32.max((x1 - x0).to_f32() * 0.5, 0.5)
+    let ry = std.f32.max((y1 - y0).to_f32() * 0.5, 0.5)
+    let yi = y0
+    while yi <= y1 {
+        let t = (yi.to_f32() - cy) / ry
+        let q = 1.0 - t * t
+        if q >= 0.0 {
+            let ox = rx * std.f32.sqrt(q)
+            let xa = std.f32.round(cx - ox).to_i64()
+            let xb = std.f32.round(cx + ox).to_i64()
+            let x = xa
+            while x <= xb {
+                set_px(mut px, x, yi, v)
+                x += 1
+            }
+        }
+        yi += 1
+    }
+}
+
 /// 4-connected flood fill starting at `(sx, sy)`.
 pub fn flood_fill(mut px: Vec<u8>, sx: i64, sy: i64, v: u8) {
     if !in_bounds(sx, sy) { return }
@@ -247,6 +292,9 @@ pub struct App {
     pub onion: bool = false
     pub fps: u64 = 12
     pub light: bool = false
+    pub brush: u8 = 1
+    pub sym: bool = false
+    pub solid: bool = false
 }
 
 pub const TOOL_NAMES: [str; 8] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT ", "ELLIPSE ", "SELECT "]
@@ -295,6 +343,9 @@ pub fn App.new() -> App {
         onion: false
         fps: 12u64
         light: false
+        brush: 1u8
+        sym: false
+        solid: false
     }
 }
 
@@ -413,15 +464,17 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
     if t == 4u8 || t == 5u8 || t == 6u8 {
         a.dragging = true
         let f = a.cel(a.sel, a.cur)
-        if t == 4u8 { draw_line(mut f, c, r, c, r, a.color) }
-        else if t == 5u8 { draw_rect(mut f, c, r, c, r, a.color) }
-        else { draw_ellipse(mut f, c, r, c, r, a.color) }
+        if t == 4u8 { a.stroke_line(mut f, c, r, c, r, a.color) }
+        else if t == 5u8 { a.stroke_rect(mut f, c, r, c, r, a.color) }
+        else { a.stroke_ellipse(mut f, c, r, c, r, a.color) }
+        a.mask_sel(mut f)
         a.set_cel(a.sel, a.cur, move f)
         return
     }
     if t == 2u8 {
         let f = a.cel(a.sel, a.cur)
         flood_fill(mut f, c, r, a.color)
+        a.mask_sel(mut f)
         a.set_cel(a.sel, a.cur, move f)
         a.dragging = false
         a.has_last = false
@@ -430,7 +483,8 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
     a.dragging = true
     let v = if t == 1u8 { 0u8 } else { a.color }
     let f = a.cel(a.sel, a.cur)
-    set_px(mut f, c, r, v)
+    a.stroke_line(mut f, c, r, c, r, v)
+    a.mask_sel(mut f)
     a.set_cel(a.sel, a.cur, move f)
 }
 
@@ -454,19 +508,20 @@ pub fn App.move_to(mut a: App, c: i64, r: i64) {
     if t == 0u8 || t == 1u8 {
         let v = if t == 1u8 { 0u8 } else { a.color }
         let f = a.cel(a.sel, a.cur)
-        draw_line(mut f, a.lc, a.lr, c, r, v)
+        a.stroke_line(mut f, a.lc, a.lr, c, r, v)
+        a.mask_sel(mut f)
         a.set_cel(a.sel, a.cur, move f)
     } else if t == 4u8 {
         let f = a.snap.clone()
-        draw_line(mut f, a.sc, a.sr, c, r, a.color)
+        a.stroke_line(mut f, a.sc, a.sr, c, r, a.color)
         a.set_cel(a.sel, a.cur, move f)
     } else if t == 5u8 {
         let f = a.snap.clone()
-        draw_rect(mut f, a.sc, a.sr, c, r, a.color)
+        a.stroke_rect(mut f, a.sc, a.sr, c, r, a.color)
         a.set_cel(a.sel, a.cur, move f)
     } else if t == 6u8 {
         let f = a.snap.clone()
-        draw_ellipse(mut f, a.sc, a.sr, c, r, a.color)
+        a.stroke_ellipse(mut f, a.sc, a.sr, c, r, a.color)
         a.set_cel(a.sel, a.cur, move f)
     }
     a.lc = c
@@ -1090,4 +1145,74 @@ pub fn App.move_frame(mut a: App, d: i64) {
     }
     a.cels = new_cels
     a.cur = ti
+}
+
+/// Draws a line honouring the brush size and X-symmetry.
+pub fn App.stroke_line(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i64, v: u8) {
+    let n = a.brush.to_i64()
+    let dy = 0i64
+    while dy < n {
+        let dx = 0i64
+        while dx < n {
+            draw_line(mut f, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
+            if a.sym {
+                draw_line(mut f, 31i64 - x0 - dx, y0 + dy, 31i64 - x1 - dx, y1 + dy, v)
+            }
+            dx += 1
+        }
+        dy += 1
+    }
+}
+
+/// Rectangle (solid when a.solid) honouring brush size and X-symmetry.
+pub fn App.stroke_rect(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i64, v: u8) {
+    let n = a.brush.to_i64()
+    let dy = 0i64
+    while dy < n {
+        let dx = 0i64
+        while dx < n {
+            if a.solid {
+                fill_rect(mut f, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
+                if a.sym { fill_rect(mut f, 31i64 - x0 - dx, y0 + dy, 31i64 - x1 - dx, y1 + dy, v) }
+            } else {
+                draw_rect(mut f, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
+                if a.sym { draw_rect(mut f, 31i64 - x0 - dx, y0 + dy, 31i64 - x1 - dx, y1 + dy, v) }
+            }
+            dx += 1
+        }
+        dy += 1
+    }
+}
+
+/// Ellipse honouring solid, brush size and X-symmetry.
+pub fn App.stroke_ellipse(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i64, v: u8) {
+    if a.solid {
+        fill_ellipse(mut f, x0, y0, x1, y1, v)
+        if a.sym { fill_ellipse(mut f, 31i64 - x0, y0, 31i64 - x1, y1, v) }
+        return
+    }
+    let n = a.brush.to_i64()
+    let dy = 0i64
+    while dy < n {
+        let dx = 0i64
+        while dx < n {
+            draw_ellipse(mut f, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
+            if a.sym { draw_ellipse(mut f, 31i64 - x0 - dx, y0 + dy, 31i64 - x1 - dx, y1 + dy, v) }
+            dx += 1
+        }
+        dy += 1
+    }
+}
+
+/// Restores every pixel outside the active selection to the pre-stroke snapshot.
+priv fn App.mask_sel(a: App, mut f: Vec<u8>) {
+    if !a.has_sel { return }
+    let i = 0u64
+    while i < 1024u64 {
+        let x = (i % 32u64).to_i64()
+        let y = (i / 32u64).to_i64()
+        let inside = x >= a.sel_x && y >= a.sel_y && x < a.sel_x + a.sel_w && y < a.sel_y + a.sel_h
+        if !inside { f[i] = a.snap[i] }
+        i += 1
+    }
 }

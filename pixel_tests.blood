@@ -286,3 +286,57 @@ test "move_frame swaps with the neighbour" {
     a.move_frame(-1)
     assert a.cur == 0u64
 }
+
+test "brush size and symmetry" {
+    let a = App.new()
+    a.color = 5u8
+    a.brush = 2u8
+    a.begin(2, 2)
+    a.end_stroke()
+    assert get_px(a.cel(0, 0), 2, 2) == 5u8
+    assert get_px(a.cel(0, 0), 3, 3) == 5u8
+    assert get_px(a.cel(0, 0), 4, 4) == 0u8
+    let b = App.new()
+    b.color = 6u8
+    b.sym = true
+    b.begin(1, 1)
+    b.end_stroke()
+    assert get_px(b.cel(0, 0), 1, 1) == 6u8
+    assert get_px(b.cel(0, 0), 30, 1) == 6u8
+}
+
+test "filled rect and ellipse" {
+    let f = new_frame()
+    fill_rect(mut f, 2, 2, 4, 4, 7u8)
+    assert get_px(f, 3, 3) == 7u8
+    assert count_px(f, 7u8) == 9u64
+    let g = new_frame()
+    fill_ellipse(mut g, 4, 4, 20, 16, 2u8)
+    assert get_px(g, 12, 10) == 2u8
+    assert get_px(g, 12, 4) == 2u8
+    let a = App.new()
+    a.color = 4u8
+    a.solid = true
+    a.tool = 5u8
+    a.begin(2, 2)
+    a.move_to(4, 4)
+    a.end_stroke()
+    assert get_px(a.cel(0, 0), 3, 3) == 4u8
+}
+
+test "selection clips drawing" {
+    let a = App.new()
+    a.tool = 7u8
+    a.begin(4, 4)
+    a.move_to(9, 9)
+    a.end_stroke()
+    a.tool = 0u8
+    a.color = 5u8
+    a.begin(2, 5)
+    a.move_to(15, 5)
+    a.end_stroke()
+    assert get_px(a.cel(0, 0), 2, 5) == 0u8
+    assert get_px(a.cel(0, 0), 4, 5) == 5u8
+    assert get_px(a.cel(0, 0), 6, 5) == 5u8
+    assert get_px(a.cel(0, 0), 15, 5) == 0u8
+}
