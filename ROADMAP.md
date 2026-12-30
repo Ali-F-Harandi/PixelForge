@@ -71,12 +71,15 @@ Goal: the application itself looks like a pixel-art tool, not a generic app.
 - [ ] New sprite dialog (16x16 / 32x32 / 64x64 / custom) + resize canvas (`W`/`H` are still constant 32)
 - [ ] Project palette stored in the .pxf (currently the fixed PICO-8 palette)
 
-## Stage 5 — Animation workflow
+## Stage 5 — Animation workflow — in progress
 
-- [ ] Onion skin (previous / next frame ghost)
-- [ ] Frame reorder, duplicate, reverse; per-sprite FPS
+- [x] Onion skin toggle (ONION button): previous frame ghost drawn under empty cells at 30% blend
+- [x] Per-sprite FPS (1–60) with -/+ buttons; playback uses 1000/fps ms
+- [x] Frame reorder: << / >> move the current frame across every layer (undoable)
+- [x] Save path UX: SAVE TO field (defaults to the launch folder, shown in full) and every SAVE/OPEN
+  status message now includes the full path it used
 - [ ] Floating playback preview
-- [ ] Timeline zoom and frame range
+- [ ] Frame duplicate button, reverse, timeline zoom / frame range
 
 ## Stage 6 — Polish and release
 

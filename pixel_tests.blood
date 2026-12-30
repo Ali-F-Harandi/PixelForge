@@ -268,3 +268,21 @@ test "pxf round trip keeps layers, frames and pixels" {
     c.load_indices(32, 32, idx)
     assert get_px(c.cel(0, 0), 5, 6) == 3u8
 }
+
+test "move_frame swaps with the neighbour" {
+    let a = App.new()
+    a.color = 4u8
+    a.begin(0, 0)
+    a.end_stroke()
+    a.add_frame()
+    a.color = 7u8
+    a.begin(1, 1)
+    a.end_stroke()
+    assert a.cur == 1u64
+    a.move_frame(-1)
+    assert a.cur == 0u64
+    assert get_px(a.cel(0, 0), 1, 1) == 7u8
+    assert get_px(a.cel(0, 1), 1, 1) == 0u8
+    a.move_frame(-1)
+    assert a.cur == 0u64
+}

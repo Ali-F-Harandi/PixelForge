@@ -1,6 +1,6 @@
 namespace pixel
 
-@derive(Copy, Eq) pub enum Msg {
+@derive(Eq) pub enum Msg {
     Tool(u8)
     Color(u8)
     Frame(u64)
@@ -32,6 +32,10 @@ namespace pixel
     SavePxf
     OpenPxf
     OpenPng
+    DirEdit(str)
+    OnionToggle
+    FpsDelta(i64)
+    MoveFrame(i64)
     Noop
 }
 
@@ -69,7 +73,7 @@ fn skin() -> Skin {
 
 /// Paints one sprite row into a canvas band. Cells are horizontal canvas strokes (the browser
 /// renderer draws quads and strokes, not triangles): a checker base row, then the opaque runs.
-priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, row: u64, z: f32, k: Skin) {
+priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, ghost: Vec<u8>, row: u64, z: f32, k: Skin) {
     let ymid = z * 0.5
     let total = 32.0 * z
     c.line(ui.canvas.Pt.new(0.0, ymid), ui.canvas.Pt.new(total, ymid), ui.canvas.StrokeStyle { width: z, ink: k.check_a })
@@ -77,7 +81,12 @@ priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, row: u64, z: f32, k: Skin) 
     while col < 32u64 {
         let i = px[row * 32u64 + col]
         if i == 0u8 {
-            if ((row + col) & 1u64) != 0u64 {
+            let g = ghost[row * 32u64 + col]
+            if g != 0u8 {
+                let gc = ui.Color.from_rgb(PAL[g.to_u64()], 1.0)
+                let x0 = col.to_f32() * z
+                c.line(ui.canvas.Pt.new(x0, ymid), ui.canvas.Pt.new(x0 + z, ymid), ui.canvas.StrokeStyle { width: z, ink: ui.Color.over_srgb(k.check_a, gc, 0.30) })
+            } else if ((row + col) & 1u64) != 0u64 {
                 let x0 = col.to_f32() * z
                 c.line(ui.canvas.Pt.new(x0, ymid), ui.canvas.Pt.new(x0 + z, ymid), ui.canvas.StrokeStyle { width: z, ink: k.check_b })
             }
@@ -255,7 +264,7 @@ priv fn header(mut v: ui.View<Msg>, k: Skin, a: App) {
     }
 }
 
-priv fn file_row(mut v: ui.View<Msg>, k: Skin) {
+priv fn file_row(mut v: ui.View<Msg>, k: Skin, a: App) {
     let fb = v.style(ui.Style {
         bg: .Some(k.panel2), hover_bg: .Some(k.hover), border_w: 1.0, border: .Some(k.border),
         color: .Some(k.text), font: ui.Font.aligned(10.0, ui.FACE_MONO, .Center)
@@ -268,6 +277,17 @@ priv fn file_row(mut v: ui.View<Msg>, k: Skin) {
         v.button_box("fopxf", "OPEN PXF", .Fixed(74.0), .Fixed(20.0), fb, .OpenPxf)
         v.button_box("fopng", "OPEN PNG", .Fixed(74.0), .Fixed(20.0), fb, .OpenPng)
         v.space()
+    }
+    let lbl = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(10.0, ui.FACE_MONO) })
+    let fst = v.style(ui.Style {
+        bg: .Some(k.panel2), border_w: 1.0, border: .Some(k.border), color: .Some(k.text),
+        pad: ui.Insets.xy(4.0, 2.0)
+    })
+    v.row("pathrow", ui.Box { h: .Fixed(22.0), align: .Center, gap: 6.0 }) { mut v =>
+        v.text("pl", "SAVE TO", lbl)
+        v.field("dirf", "output folder (empty = launch folder)", a.dir, ui.FieldSpec {
+            w: .Fill, h: .Fixed(20.0), style: fst, font: .Some(ui.Font.sized(11.0, ui.FACE_MONO))
+        }, |move s| .DirEdit(move s))
     }
 }
 
@@ -298,7 +318,7 @@ priv fn tools_col(mut v: ui.View<Msg>, k: Skin, a: App) {
     }
 }
 
-priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, zp: f32) {
+priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, ghost: Vec<u8>, zp: f32) {
     let pane = v.style(ui.Style { bg: .Some(k.panel), border_w: 1.0, border: .Some(k.border) })
     let sp = 32.0 * zp
     v.col("center", ui.Box { h: .Fill, w: .Fill, style: pane, align: .Center, justify: .Center }) { mut v =>
@@ -306,8 +326,8 @@ priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, zp: f32
             v.col("bands", ui.Box { w: .Fixed(sp), h: .Fixed(sp), gap: 0.0 }) { mut v =>
                 let row = 0u64
                 while row < 32u64 {
-                    v.canvas("band@@{row}", ui.Size { w: sp, h: zp }) { mut c, _ =>
-                        paint_row(mut c, comp, row, zp, k)
+                    v.canvas("band${row}", ui.Size { w: sp, h: zp }) { mut c, _ =>
+                        paint_row(mut c, comp, ghost, row, zp, k)
                     }
                     row += 1
                 }
@@ -421,6 +441,12 @@ priv fn side_col(mut v: ui.View<Msg>, k: Skin, a: App, side_w: f32) {
     }
 }
 
+priv fn fps_text(n: u64) -> str {
+    let t = std.text.show(n)
+    t.push(" FPS")
+    t
+}
+
 priv fn timeline(mut v: ui.View<Msg>, k: Skin, a: App) {
     let bar = v.style(ui.Style { bg: .Some(k.panel), border_w: 1.0, border: .Some(k.border), pad: ui.Insets.xy(8.0, 6.0) })
     let b = v.style(ui.Style {
@@ -445,8 +471,13 @@ priv fn timeline(mut v: ui.View<Msg>, k: Skin, a: App) {
             v.button_box("addf", "+", .Fixed(30.0), .Fixed(30.0), b, .AddFrame)
         }
         v.button_box("delf", "x", .Fixed(30.0), .Fixed(30.0), b, .DelFrame)
+        v.button_box("mvl", "<<", .Fixed(30.0), .Fixed(30.0), b, .MoveFrame(-1))
+        v.button_box("mvr", ">>", .Fixed(30.0), .Fixed(30.0), b, .MoveFrame(1))
         v.space()
-        v.text("fps", "12 FPS  ", lbl)
+        v.button_box("onion", "ONION", .Fixed(52.0), .Fixed(30.0), if a.onion { bon } else { b }, .OnionToggle)
+        v.button_box("fpsd", "-", .Fixed(24.0), .Fixed(24.0), b, .FpsDelta(-1))
+        v.text("fps", fps_text(a.fps), lbl)
+        v.button_box("fpsu", "+", .Fixed(24.0), .Fixed(24.0), b, .FpsDelta(1))
     }
 }
 
@@ -533,7 +564,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     let tools_w = 44.0
     let side_w = if compact { 118.0 } else { 148.0 }
     let head_h = 28.0
-    let file_h = 20.0
+    let file_h = 46.0
     let time_h = 46.0
     let status_h = 16.0
     let gap = 8.0
@@ -544,14 +575,15 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(k.bg), pad: ui.Insets.all(pad) })
     v.col("root", ui.Box { h: .Fill, gap, style: root }) { mut v =>
         header(mut v, k, a)
-        file_row(mut v, k)
+        file_row(mut v, k, a)
         if a.help {
             help_panel(mut v, k)
         } else {
             let comp = a.composite(a.cur)
+            let ghost: Vec<u8> = if a.onion && a.cur > 0u64 { a.composite(a.cur - 1u64) } else { new_frame() }
             v.row("body", ui.Box { h: .Fill, gap }) { mut v =>
                 tools_col(mut v, k, a)
-                center_pane(mut v, k, a, comp, zp)
+                center_pane(mut v, k, a, comp, ghost, zp)
                 side_col(mut v, k, a, side_w)
             }
         }
@@ -573,12 +605,12 @@ pub fn on_core(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         .DelFrame => a.del_frame()
         .PlayToggle => {
             a.playing = !a.playing
-            if a.playing { cmds.after(std.time.millis(120), .Tick) }
+            if a.playing { cmds.after(std.time.millis(1000 / a.fps.to_i64()), .Tick) }
         }
         .Tick => {
             if a.playing {
                 a.cur = (a.cur + 1u64) % a.nframes
-                cmds.after(std.time.millis(120), .Tick)
+                cmds.after(std.time.millis(1000 / a.fps.to_i64()), .Tick)
             }
         }
         .Undo => a.undo_step()
@@ -625,56 +657,79 @@ pub fn on_core(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         .SavePxf => ()
         .OpenPxf => ()
         .OpenPng => ()
+        .DirEdit(s) => a.dir = s
+        .OnionToggle => a.onion = !a.onion
+        .FpsDelta(d) => {
+            let nf = a.fps.to_i64() + d
+            let c = if nf < 1i64 { 1i64 } else if nf > 60i64 { 60i64 } else { nf }
+            a.fps = c.to_u64()
+        }
+        .MoveFrame(d) => a.move_frame(d)
         .Noop => ()
     }
     move cmds
 }
 
+fn out_path(a: App, name: str) -> str {
+    if a.dir.len() == 0u64 { return name.clone() }
+    std.path.join(a.dir, name)
+}
+
+fn write_bytes(path: str, b: Vec<u8>) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.write_atomic(path, b) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+fn saved_msg(ok: bool, p: str) -> str {
+    let m = if ok { "SAVED " } else { "SAVE FAILED " }
+    m.push(p)
+    m
+}
+
+fn opened_msg(ok: bool, p: str) -> str {
+    let m = if ok { "OPENED " } else { "OPEN FAILED " }
+    m.push(p)
+    m
+}
+
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs } {
     match msg {
         .Save => {
-            let ok = save_png(a)
-            a.status = if ok { "SAVED sprite.png" } else { "SAVE FAILED" }
+            let p = out_path(a, "sprite.png")
+            a.status = saved_msg(write_bytes(p, png_bytes(a.composite(a.cur))), p)
             move cmds
         }
         .ExportSheet => {
-            let ok = export_sheet(a)
-            a.status = if ok { "SAVED spritesheet.png" } else { "EXPORT FAILED" }
+            let p = out_path(a, "spritesheet.png")
+            let b = png_rgba(a.nframes * 32u64, 32u64, spritesheet_rgba(a))
+            a.status = saved_msg(write_bytes(p, b), p)
             move cmds
         }
         .ExportSeq => {
             let ok = export_seq(a)
-            a.status = if ok { "SAVED sprite_N.png" } else { "EXPORT FAILED" }
+            let p = out_path(a, "sprite_1.png")
+            a.status = saved_msg(ok, p)
             move cmds
         }
         .SavePxf => {
-            let ok = save_pxf(a)
-            a.status = if ok { "SAVED sprite.pxf" } else { "SAVE FAILED" }
+            let p = out_path(a, "sprite.pxf")
+            a.status = saved_msg(write_bytes(p, to_pxf(a)), p)
             move cmds
         }
         .OpenPxf => {
+            let p = out_path(a, "sprite.pxf")
             let ok = open_pxf(mut a)
-            a.status = if ok { "OPENED sprite.pxf" } else { "OPEN FAILED" }
+            a.status = opened_msg(ok, p)
             move cmds
         }
         .OpenPng => {
+            let p = out_path(a, "sprite.png")
             let ok = open_png(mut a)
-            a.status = if ok { "OPENED sprite.png" } else { "OPEN FAILED" }
+            a.status = opened_msg(ok, p)
             move cmds
         }
-        _ => on_core(mut a, msg, cmds)
+        other => on_core(mut a, other, cmds)
     }
-}
-
-fn write_fail() -> bool needs { std.sys.Fs } {
-    false
-}
-
-fn export_sheet(a: App) -> bool needs { std.sys.Fs } {
-    let rgba = spritesheet_rgba(a)
-    let b = png_rgba(a.nframes * 32u64, 32u64, rgba)
-    std.sys.Fs.write_atomic("spritesheet.png", b) catch { std.sys.IoError { .. } => return false }
-    true
 }
 
 fn export_seq(a: App) -> bool needs { std.sys.Fs } {
@@ -685,25 +740,21 @@ fn export_seq(a: App) -> bool needs { std.sys.Fs } {
         let name: str = "sprite_"
         name.push(std.text.show(f + 1u64))
         name.push(".png")
-        std.sys.Fs.write_atomic(name, b) catch { std.sys.IoError { .. } => return false }
+        if !write_bytes(out_path(a, name), b) { return false }
         f += 1
     }
     true
 }
 
-fn save_pxf(a: App) -> bool needs { std.sys.Fs } {
-    let b = to_pxf(a)
-    std.sys.Fs.write_atomic("sprite.pxf", b) catch { std.sys.IoError { .. } => return false }
-    true
-}
-
 fn open_pxf(mut a: App) -> bool needs { std.sys.Fs } {
-    let b = std.sys.Fs.read("sprite.pxf") catch { std.sys.IoError { .. } => return false }
+    let p = out_path(a, "sprite.pxf")
+    let b = std.sys.Fs.read(p) catch { std.sys.IoError { .. } => return false }
     load_pxf(mut a, b)
 }
 
 fn open_png(mut a: App) -> bool needs { std.sys.Fs } {
-    let b = std.sys.Fs.read("sprite.png") catch { std.sys.IoError { .. } => return false }
+    let p = out_path(a, "sprite.png")
+    let b = std.sys.Fs.read(p) catch { std.sys.IoError { .. } => return false }
     let .Some((w, h, rgba)) = decode_png(b) else { return false }
     let idx = rgba_to_indices(w, h, rgba)
     a.load_indices(w, h, idx)
@@ -737,15 +788,8 @@ pub fn on_web(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg
             a.status = "OPEN PNG: DESKTOP BUILD ONLY"
             move cmds
         }
-        _ => on_core(mut a, msg, cmds)
+        other => on_core(mut a, other, cmds)
     }
-}
-
-fn save_png(a: App) -> bool needs { std.sys.Fs } {
-    let px = a.composite(a.cur)
-    let bytes = png_bytes(px)
-    std.sys.Fs.write_atomic("sprite.png", bytes) catch { std.sys.IoError { .. } => return false }
-    true
 }
 
 pub fn start(move a: App) -> u8 needs { ui.WindowHost, std.sys.Fs } {
@@ -753,5 +797,9 @@ pub fn start(move a: App) -> u8 needs { ui.WindowHost, std.sys.Fs } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } { start(App.new()) }
+    provide { std.sys.Host, ui.WindowHost } {
+        let a = App.new()
+        a.dir = std.sys.cwd() ?? ""
+        start(move a)
+    }
 }

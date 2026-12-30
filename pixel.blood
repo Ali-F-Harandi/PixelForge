@@ -243,6 +243,9 @@ pub struct App {
     pub clip: Vec<u8> = []
     pub clip_w: i64 = 0
     pub clip_h: i64 = 0
+    pub dir: str = ""
+    pub onion: bool = false
+    pub fps: u64 = 12
 }
 
 pub const TOOL_NAMES: [str; 8] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT ", "ELLIPSE ", "SELECT "]
@@ -287,6 +290,9 @@ pub fn App.new() -> App {
         clip: Vec.new<u8>()
         clip_w: 0
         clip_h: 0
+        dir: ""
+        onion: false
+        fps: 12u64
     }
 }
 
@@ -1059,4 +1065,27 @@ pub fn load_pxf(mut a: App, bytes: Vec<u8>) -> bool {
     a.undo.clear()
     a.redo.clear()
     true
+}
+
+/// Moves the current frame one slot left (-1) or right (+1), swapping with its neighbour.
+pub fn App.move_frame(mut a: App, d: i64) {
+    if a.nframes <= 1u64 { return }
+    let target = a.cur.to_i64() + d
+    if target < 0i64 || target >= a.nframes.to_i64() { return }
+    a.push_undo()
+    let ti = target.to_u64()
+    let nf = a.nframes
+    let new_cels: Vec<Vec<u8>> = []
+    let li = 0u64
+    while li < a.nlayers {
+        let fi = 0u64
+        while fi < nf {
+            let src = if fi == a.cur { ti } else if fi == ti { a.cur } else { fi }
+            new_cels.push(a.cel(li, src))
+            fi += 1
+        }
+        li += 1
+    }
+    a.cels = new_cels
+    a.cur = ti
 }

@@ -63,4 +63,10 @@ test "swap, hover and help go through on_core" {
     assert a.hc == 5i64 && a.hr == 7i64
     let _ = on_core(mut a, .Help(true), ui.Cmds.new<Msg>())
     assert a.help
+    let _ = on_core(mut a, .OnionToggle, ui.Cmds.new<Msg>())
+    assert a.onion
+    let _ = on_core(mut a, .FpsDelta(3), ui.Cmds.new<Msg>())
+    assert a.fps == 15u64
+    let _ = on_core(mut a, .DirEdit("X:/out"), ui.Cmds.new<Msg>())
+    assert a.dir == "X:/out"
 }
