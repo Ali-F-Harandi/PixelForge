@@ -81,12 +81,15 @@ Goal: the application itself looks like a pixel-art tool, not a generic app.
 - [ ] Floating playback preview
 - [ ] Frame duplicate button, reverse, timeline zoom / frame range
 
-## Stage 6 — Polish and release
+## Stage 6 — Polish and release — in progress
 
+- [x] Pixel light theme (header LIGHT/DARK button or `T` key)
+- [x] Release workflow: push tag `v*` -> GitHub Release with `PixelForge.exe` + `PixelForge.exe.sha256`
+  (main pushes keep updating the `nightly` pre-release)
+- [x] `docs/demo.gif` animated showcase in the README
 - [ ] Preferences (checker colours, grid, autosave)
-- [ ] Pixel light/dark themes
-- [ ] Release workflow: push tag `v*` → GitHub Release with `PixelForge.exe` and the EXE checksum
-- [ ] README showcase with an animated GIF
+- [ ] Brush size, X-symmetry, pan/zoom, filled shapes (left from Stage 3)
+- [ ] New sprite sizes 16/64/custom + resize (left from Stage 4)
 
 ## Working agreement
 

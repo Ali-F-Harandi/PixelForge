@@ -57,6 +57,13 @@ jobs:
           if ($b[0] -ne 0x4D -or $b[1] -ne 0x5A) { throw 'not a PE file' }
           "sha256: " + (Get-FileHash PixelForge.exe -Algorithm SHA256).Hash.ToLower()
 
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash PixelForge.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  PixelForge.exe" | Out-File -Encoding ascii PixelForge.exe.sha256
+          Get-Content PixelForge.exe.sha256
+
       - uses: actions/upload-artifact@v4
         with:
           name: PixelForge-windows-x64
@@ -70,7 +77,9 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'nightly' }}
           name: PixelForge ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'nightly build' }}
           prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-          files: PixelForge.exe
+          files: |
+            PixelForge.exe
+            PixelForge.exe.sha256
           body: Automated build of ${{ github.sha }} from ${{ github.ref_name }}.
 
   web:

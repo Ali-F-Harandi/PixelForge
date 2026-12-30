@@ -246,6 +246,7 @@ pub struct App {
     pub dir: str = ""
     pub onion: bool = false
     pub fps: u64 = 12
+    pub light: bool = false
 }
 
 pub const TOOL_NAMES: [str; 8] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT ", "ELLIPSE ", "SELECT "]
@@ -293,6 +294,7 @@ pub fn App.new() -> App {
         dir: ""
         onion: false
         fps: 12u64
+        light: false
     }
 }
 

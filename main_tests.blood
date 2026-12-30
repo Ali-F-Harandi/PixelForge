@@ -69,4 +69,6 @@ test "swap, hover and help go through on_core" {
     assert a.fps == 15u64
     let _ = on_core(mut a, .DirEdit("X:/out"), ui.Cmds.new<Msg>())
     assert a.dir == "X:/out"
+    let _ = on_core(mut a, .ThemeToggle, ui.Cmds.new<Msg>())
+    assert a.light
 }

@@ -3,6 +3,8 @@
 [![windows-build](https://github.com/Ali-F-Harandi/PixelForge/actions/workflows/windows-build.yml/badge.svg)](https://github.com/Ali-F-Harandi/PixelForge/actions/workflows/windows-build.yml)
 [![roadmap](https://img.shields.io/badge/roadmap-ROADMAP.md-ff6b4a)](ROADMAP.md)
 
+![demo](docs/demo.gif)
+
 A small, Aseprite-inspired pixel-art editor written in [Blood](https://github.com/anomalyco/blood)
 (v0.0.27) on the built-in native `ui` library. One window, one executable.
 
