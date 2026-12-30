@@ -60,13 +60,13 @@ test "pencil stroke, undo and redo" {
     a.begin(1, 1)
     a.move_to(3, 1)
     a.end_stroke()
-    assert get_px(a.frames[0], 1, 1) == 5u8
-    assert get_px(a.frames[0], 2, 1) == 5u8
-    assert get_px(a.frames[0], 3, 1) == 5u8
+    assert get_px(a.cel(0, 0), 1, 1) == 5u8
+    assert get_px(a.cel(0, 0), 2, 1) == 5u8
+    assert get_px(a.cel(0, 0), 3, 1) == 5u8
     a.undo_step()
-    assert get_px(a.frames[0], 1, 1) == 0u8
+    assert get_px(a.cel(0, 0), 1, 1) == 0u8
     a.redo_step()
-    assert get_px(a.frames[0], 2, 1) == 5u8
+    assert get_px(a.cel(0, 0), 2, 1) == 5u8
 }
 
 test "line tool previews during drag and undoes as one step" {
@@ -75,14 +75,14 @@ test "line tool previews during drag and undoes as one step" {
     a.color = 2u8
     a.begin(0, 0)
     a.move_to(3, 0)
-    assert get_px(a.frames[0], 1, 0) == 2u8
+    assert get_px(a.cel(0, 0), 1, 0) == 2u8
     a.move_to(5, 0)
-    assert get_px(a.frames[0], 5, 0) == 2u8
-    assert get_px(a.frames[0], 3, 0) == 2u8
+    assert get_px(a.cel(0, 0), 5, 0) == 2u8
+    assert get_px(a.cel(0, 0), 3, 0) == 2u8
     a.end_stroke()
-    assert count_px(a.frames[0], 2u8) == 6u64
+    assert count_px(a.cel(0, 0), 2u8) == 6u64
     a.undo_step()
-    assert count_px(a.frames[0], 2u8) == 0u64
+    assert count_px(a.cel(0, 0), 2u8) == 0u64
 }
 
 test "eraser and picker" {
@@ -94,7 +94,7 @@ test "eraser and picker" {
     a.tool = 1u8
     a.begin(2, 2)
     a.end_stroke()
-    assert get_px(a.frames[0], 2, 2) == 0u8
+    assert get_px(a.cel(0, 0), 2, 2) == 0u8
     a.color = 6u8
     a.tool = 0u8
     a.begin(9, 9)
@@ -111,16 +111,53 @@ test "frames duplicate, switch and delete" {
     a.begin(0, 0)
     a.end_stroke()
     a.add_frame()
-    assert a.frames.len() == 2u64
+    assert a.nframes == 2u64
     assert a.cur == 1u64
-    assert get_px(a.frames[1], 0, 0) == 4u8
+    assert get_px(a.cel(0, 1), 0, 0) == 4u8
     a.begin(1, 1)
     a.end_stroke()
-    assert get_px(a.frames[0], 1, 1) == 0u8
+    assert get_px(a.cel(0, 0), 1, 1) == 0u8
     a.del_frame()
-    assert a.frames.len() == 1u64
+    assert a.nframes == 1u64
     a.del_frame()
-    assert a.frames.len() == 1u64
+    assert a.nframes == 1u64
+}
+
+test "layers: add, paint on top, composite and visibility" {
+    let a = App.new()
+    a.color = 3u8
+    a.begin(2, 2)
+    a.end_stroke()
+    a.add_layer()
+    assert a.nlayers == 2u64
+    assert a.sel == 1u64
+    a.color = 9u8
+    a.begin(2, 2)
+    a.end_stroke()
+    let comp = a.composite(0)
+    assert get_px(comp, 2, 2) == 9u8
+    a.toggle_vis(1)
+    let comp2 = a.composite(0)
+    assert get_px(comp2, 2, 2) == 3u8
+    a.del_layer()
+    assert a.nlayers == 1u64
+    assert get_px(a.cel(0, 0), 2, 2) == 3u8
+}
+
+test "undo restores layer structure" {
+    let a = App.new()
+    a.color = 6u8
+    a.begin(0, 0)
+    a.end_stroke()
+    a.add_layer()
+    assert a.nlayers == 2u64
+    a.toggle_vis(0)
+    a.undo_step()
+    assert a.layer_vis.get_cloned(0) ?? false
+    a.undo_step()
+    assert a.nlayers == 1u64
+    a.redo_step()
+    assert a.nlayers == 2u64
 }
 
 test "png encoder emits signature, IHDR, IDAT and IEND" {

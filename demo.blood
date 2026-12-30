@@ -36,15 +36,15 @@ priv fn heart(mut px: Vec<u8>, ox: i64, oy: i64, s: i64, c: u8) {
 
 pub fn main() -> u8 {
     let a = pixel.App.new()
-    let f0 = pixel.get_frame(a, 0)
+    let f0 = a.cel(0, 0)
     heart(mut f0, 6, 9, 2, 8u8)
     pixel.set_px(mut f0, 10, 11, 7u8)
     pixel.set_px(mut f0, 11, 11, 7u8)
     pixel.set_px(mut f0, 10, 12, 7u8)
-    a.frames[0] = f0
+    a.set_cel(0, 0, move f0)
 
     a.add_frame()
-    let f1 = pixel.get_frame(a, 1)
+    let f1 = a.cel(0, 1)
     heart(mut f1, 6, 9, 2, 14u8)
     pixel.set_px(mut f1, 4, 5, 10u8)
     pixel.set_px(mut f1, 5, 5, 10u8)
@@ -52,14 +52,30 @@ pub fn main() -> u8 {
     pixel.set_px(mut f1, 26, 7, 10u8)
     pixel.set_px(mut f1, 27, 7, 10u8)
     pixel.set_px(mut f1, 27, 6, 10u8)
-    a.frames[1] = f1
+    a.set_cel(0, 1, move f1)
 
     a.add_frame()
-    let f2 = pixel.get_frame(a, 2)
+    let f2 = a.cel(0, 2)
     heart(mut f2, 6, 9, 2, 9u8)
     pixel.set_px(mut f2, 10, 11, 7u8)
-    a.frames[2] = f2
+    pixel.set_px(mut f2, 4, 5, 0u8)
+    pixel.set_px(mut f2, 5, 5, 0u8)
+    pixel.set_px(mut f2, 4, 6, 0u8)
+    pixel.set_px(mut f2, 26, 7, 0u8)
+    pixel.set_px(mut f2, 27, 7, 0u8)
+    pixel.set_px(mut f2, 27, 6, 0u8)
+    a.set_cel(0, 2, move f2)
 
+    a.add_layer()
+    a.cur = 1u64
+    let l1 = a.cel(1, 1)
+    pixel.set_px(mut l1, 15, 3, 7u8)
+    pixel.set_px(mut l1, 14, 4, 7u8)
+    pixel.set_px(mut l1, 15, 4, 10u8)
+    pixel.set_px(mut l1, 16, 4, 7u8)
+    pixel.set_px(mut l1, 15, 5, 7u8)
+    a.set_cel(1, 1, move l1)
     a.cur = 0u64
+    a.sel = 0u64
     provide { std.sys.Host, ui.WindowHost } { pixel.start(move a) }
 }

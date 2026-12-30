@@ -118,7 +118,7 @@ priv fn png_chunk(mut out: std.bytes.Bytes, kind: str, data: Vec<u8>) {
     out.push_u32_be(crc)
 }
 
-/// Encodes a 32x32 palette-indexed frame as an RGBA PNG (zlib-compressed IDAT).
+/// Encodes a 32x32 palette-indexed image as an RGBA PNG (zlib-compressed IDAT).
 pub fn png_bytes(px: Vec<u8>) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     out.push_bytes([0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
@@ -161,14 +161,30 @@ pub fn png_bytes(px: Vec<u8>) -> Vec<u8> {
     out.into_vec()
 }
 
-/// The sprite: frames of palette-indexed pixels plus tools, history and timeline state.
+/// Whole-document snapshot kept on the undo stack (layers x frames, names, visibility).
+pub struct Snap {
+    pub cels: Vec<Vec<u8>>
+    pub names: Vec<str>
+    pub vis: Vec<bool>
+    pub nframes: u64
+    pub nlayers: u64
+}
+
+/// The sprite: layers x frames of palette-indexed pixels plus tools, history and timeline state.
+/// Cel index = layer * nframes + frame (layer 0 is the bottom layer).
 pub struct App {
-    pub frames: Vec<Vec<u8>> = []
+    pub cels: Vec<Vec<u8>> = []
+    pub layer_names: Vec<str> = []
+    pub layer_vis: Vec<bool> = []
+    pub nframes: u64 = 1
+    pub nlayers: u64 = 1
     pub cur: u64 = 0
+    pub sel: u64 = 0
     pub color: u8 = 8
+    pub bg: u8 = 1
     pub tool: u8 = 0
-    pub undo: Vec<Vec<u8>> = []
-    pub redo: Vec<Vec<u8>> = []
+    pub undo: Vec<Snap> = []
+    pub redo: Vec<Snap> = []
     pub snap: Vec<u8> = []
     pub dragging: bool = false
     pub has_last: bool = false
@@ -178,24 +194,33 @@ pub struct App {
     pub sr: i64 = 0
     pub playing: bool = false
     pub status: str = ""
-    pub bg: u8 = 1
     pub hc: i64 = -1
     pub hr: i64 = -1
     pub help: bool = false
 }
 
-pub const TOOL_NAMES: [str; 6] = ["PENCIL", "ERASER", "FILL", "PICKER", "LINE", "RECT"]
+pub const TOOL_NAMES: [str; 6] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT "]
 
 pub fn App.new() -> App {
-    let fs: Vec<Vec<u8>> = []
-    fs.push(new_frame())
+    let cels: Vec<Vec<u8>> = []
+    cels.push(new_frame())
+    let names: Vec<str> = []
+    names.push("LAYER 1")
+    let vis: Vec<bool> = []
+    vis.push(true)
     App {
-        frames: fs
+        cels: cels
+        layer_names: names
+        layer_vis: vis
+        nframes: 1u64
+        nlayers: 1u64
         cur: 0u64
+        sel: 0u64
         color: 8u8
+        bg: 1u8
         tool: 0u8
-        undo: Vec.new<Vec<u8>>()
-        redo: Vec.new<Vec<u8>>()
+        undo: Vec.new<Snap>()
+        redo: Vec.new<Snap>()
         snap: Vec.new<u8>()
         dragging: false
         has_last: false
@@ -205,7 +230,6 @@ pub fn App.new() -> App {
         sr: 0
         playing: false
         status: ""
-        bg: 1u8
         hc: -1
         hr: -1
         help: false
@@ -219,50 +243,120 @@ pub fn App.swap_colors(mut a: App) {
     a.bg = t
 }
 
-/// Owned copy of frame `i` (indexing yields a view; get_cloned keeps a value).
-pub fn get_frame(a: App, i: u64) -> Vec<u8> {
-    a.frames.get_cloned(i) ?? Vec.new<u8>()
+/// Cel index of layer `li`, frame `fi`.
+pub fn cel_index(a: App, li: u64, fi: u64) -> u64 {
+    li * a.nframes + fi
 }
 
-/// Pointer pressed on canvas cell `(c, r)`.
+/// Owned copy of one cel.
+pub fn App.cel(a: App, li: u64, fi: u64) -> Vec<u8> {
+    a.cels.get_cloned(li * a.nframes + fi) ?? Vec.new<u8>()
+}
+
+/// Replaces one cel.
+pub fn App.set_cel(mut a: App, li: u64, fi: u64, move px: Vec<u8>) {
+    let i = li * a.nframes + fi
+    if i < a.cels.len() { a.cels[i] = px }
+}
+
+/// Flattens the visible layers of `fi` (bottom to top) into one palette-indexed image.
+pub fn App.composite(a: App, fi: u64) -> Vec<u8> {
+    let out = new_frame()
+    let li = 0u64
+    while li < a.nlayers {
+        if a.layer_vis.get_view(li) is .Some(v) && !v {
+            li += 1
+            continue
+        }
+        let cel = a.cel(li, fi)
+        let i = 0u64
+        while i < 1024u64 {
+            let p = cel[i]
+            if p != 0u8 { out[i] = p }
+            i += 1
+        }
+        li += 1
+    }
+    out
+}
+
+/// Immutable snapshot of the document (deep copy).
+pub fn App.snap_now(a: App) -> Snap {
+    let cels: Vec<Vec<u8>> = []
+    let i = 0u64
+    while i < a.cels.len() {
+        cels.push(a.cels.get_cloned(i) ?? new_frame())
+        i += 1
+    }
+    let names: Vec<str> = []
+    let j = 0u64
+    while j < a.layer_names.len() {
+        names.push(a.layer_names.get_cloned(j) ?? "")
+        j += 1
+    }
+    let vis: Vec<bool> = []
+    let k = 0u64
+    while k < a.layer_vis.len() {
+        vis.push(a.layer_vis.get_cloned(k) ?? true)
+        k += 1
+    }
+    Snap { cels: cels, names: names, vis: vis, nframes: a.nframes, nlayers: a.nlayers }
+}
+
+pub fn App.apply_snap(mut a: App, move s: Snap) {
+    a.cels = move s.cels
+    a.layer_names = move s.names
+    a.layer_vis = move s.vis
+    a.nframes = s.nframes
+    a.nlayers = s.nlayers
+    if a.cur >= a.nframes { a.cur = a.nframes - 1u64 }
+    if a.sel >= a.nlayers { a.sel = a.nlayers - 1u64 }
+}
+
+pub fn App.push_undo(mut a: App) {
+    let s = a.snap_now()
+    a.undo.push(s)
+    a.redo.clear()
+}
+
+/// Pointer pressed on canvas cell `(c, r)` of the current layer and frame.
 pub fn App.begin(mut a: App, c: i64, r: i64) {
     a.status = ""
     let t = a.tool
     if t == 3u8 {
-        let v = get_px(a.frames[a.cur], c, r)
+        let v = get_px(a.composite(a.cur), c, r)
         if v != 0u8 { a.color = v }
         return
     }
-    let before = get_frame(a, a.cur)
+    let before = a.cel(a.sel, a.cur)
     a.snap = before.clone()
     a.sc = c
     a.sr = r
     a.lc = c
     a.lr = r
     a.has_last = true
+    a.push_undo()
     if t == 4u8 || t == 5u8 {
         a.dragging = true
-        let f = get_frame(a, a.cur)
+        let f = a.cel(a.sel, a.cur)
         if t == 4u8 { draw_line(mut f, c, r, c, r, a.color) }
         else { draw_rect(mut f, c, r, c, r, a.color) }
-        a.frames[a.cur] = f
+        a.set_cel(a.sel, a.cur, move f)
         return
     }
-    a.undo.push(before)
-    a.redo.clear()
     if t == 2u8 {
-        let f = get_frame(a, a.cur)
+        let f = a.cel(a.sel, a.cur)
         flood_fill(mut f, c, r, a.color)
-        a.frames[a.cur] = f
+        a.set_cel(a.sel, a.cur, move f)
         a.dragging = false
         a.has_last = false
         return
     }
     a.dragging = true
     let v = if t == 1u8 { 0u8 } else { a.color }
-    let f = get_frame(a, a.cur)
+    let f = a.cel(a.sel, a.cur)
     set_px(mut f, c, r, v)
-    a.frames[a.cur] = f
+    a.set_cel(a.sel, a.cur, move f)
 }
 
 /// Pointer dragged to canvas cell `(c, r)`.
@@ -271,17 +365,17 @@ pub fn App.move_to(mut a: App, c: i64, r: i64) {
     let t = a.tool
     if t == 0u8 || t == 1u8 {
         let v = if t == 1u8 { 0u8 } else { a.color }
-        let f = get_frame(a, a.cur)
+        let f = a.cel(a.sel, a.cur)
         draw_line(mut f, a.lc, a.lr, c, r, v)
-        a.frames[a.cur] = f
+        a.set_cel(a.sel, a.cur, move f)
     } else if t == 4u8 {
         let f = a.snap.clone()
         draw_line(mut f, a.sc, a.sr, c, r, a.color)
-        a.frames[a.cur] = f
+        a.set_cel(a.sel, a.cur, move f)
     } else if t == 5u8 {
         let f = a.snap.clone()
         draw_rect(mut f, a.sc, a.sr, c, r, a.color)
-        a.frames[a.cur] = f
+        a.set_cel(a.sel, a.cur, move f)
     }
     a.lc = c
     a.lr = r
@@ -290,43 +384,127 @@ pub fn App.move_to(mut a: App, c: i64, r: i64) {
 /// Pointer released.
 pub fn App.end_stroke(mut a: App) {
     if !a.dragging { return }
-    let t = a.tool
-    if t == 4u8 || t == 5u8 {
-        let before = a.snap.clone()
-        a.undo.push(before)
-        a.redo.clear()
-    }
     a.dragging = false
     a.has_last = false
 }
 
 pub fn App.undo_step(mut a: App) {
     if a.undo.len() == 0u64 { return }
-    let cur = get_frame(a, a.cur)
+    let cur = a.snap_now()
     a.redo.push(cur)
     let prev = try { a.undo.pop()? } catch { NotFound {} => return }
-    a.frames[a.cur] = prev
+    a.apply_snap(move prev)
 }
 
 pub fn App.redo_step(mut a: App) {
     if a.redo.len() == 0u64 { return }
-    let cur = get_frame(a, a.cur)
+    let cur = a.snap_now()
     a.undo.push(cur)
     let next = try { a.redo.pop()? } catch { NotFound {} => return }
-    a.frames[a.cur] = next
+    a.apply_snap(move next)
 }
 
+/// Appends a new frame: every layer's current frame is duplicated onto it.
 pub fn App.add_frame(mut a: App) {
-    if a.frames.len() >= 10u64 { return }
-    let copy = get_frame(a, a.cur)
-    a.frames.push(copy)
-    a.cur = a.frames.len() - 1u64
+    if a.nframes >= 10u64 { return }
+    a.push_undo()
+    let nf = a.nframes
+    let new_cels: Vec<Vec<u8>> = []
+    let li = 0u64
+    while li < a.nlayers {
+        let fi = 0u64
+        while fi < nf {
+            new_cels.push(a.cel(li, fi))
+            fi += 1
+        }
+        let dup = a.cel(li, a.cur)
+        new_cels.push(dup)
+        li += 1
+    }
+    a.cels = new_cels
+    a.nframes = nf + 1u64
+    a.cur = nf
     a.status = ""
 }
 
 pub fn App.del_frame(mut a: App) {
-    if a.frames.len() <= 1u64 { return }
-    let _gone = try { a.frames.remove(a.cur)? } catch { NotFound {} => return }
-    if a.cur >= a.frames.len() { a.cur = a.frames.len() - 1u64 }
+    if a.nframes <= 1u64 { return }
+    a.push_undo()
+    let nf = a.nframes
+    let new_cels: Vec<Vec<u8>> = []
+    let li = 0u64
+    while li < a.nlayers {
+        let fi = 0u64
+        while fi < nf {
+            if fi != a.cur { new_cels.push(a.cel(li, fi)) }
+            fi += 1
+        }
+        li += 1
+    }
+    a.cels = new_cels
+    a.nframes = nf - 1u64
+    if a.cur >= a.nframes { a.cur = a.nframes - 1u64 }
     a.status = ""
+}
+
+/// Adds a blank layer on top and selects it.
+pub fn App.add_layer(mut a: App) {
+    if a.nlayers >= 4u64 { return }
+    a.push_undo()
+    let li = 0u64
+    while li < a.nframes {
+        let blank = new_frame()
+        a.cels.push(blank)
+        li += 1
+    }
+    a.nlayers += 1u64
+    let nm = "LAYER "
+    nm.push(std.text.show(a.nlayers))
+    a.layer_names.push(nm)
+    a.layer_vis.push(true)
+    a.sel = a.nlayers - 1u64
+    a.status = ""
+}
+
+/// Deletes the selected layer (the last remaining layer is kept).
+pub fn App.del_layer(mut a: App) {
+    if a.nlayers <= 1u64 { return }
+    a.push_undo()
+    let nf = a.nframes
+    let new_cels: Vec<Vec<u8>> = []
+    let li = 0u64
+    while li < a.nlayers {
+        if li != a.sel {
+            let fi = 0u64
+            while fi < nf {
+                new_cels.push(a.cel(li, fi))
+                fi += 1
+            }
+        }
+        li += 1
+    }
+    let new_names: Vec<str> = []
+    let new_vis: Vec<bool> = []
+    let j = 0u64
+    while j < a.nlayers {
+        if j != a.sel {
+            new_names.push(a.layer_names.get_cloned(j) ?? "")
+            new_vis.push(a.layer_vis.get_cloned(j) ?? true)
+        }
+        j += 1
+    }
+    a.cels = new_cels
+    a.layer_names = new_names
+    a.layer_vis = new_vis
+    a.nlayers -= 1u64
+    if a.sel >= a.nlayers { a.sel = a.nlayers - 1u64 }
+    a.status = ""
+}
+
+/// Toggles visibility of layer `li` (undoable).
+pub fn App.toggle_vis(mut a: App, li: u64) {
+    if li >= a.nlayers { return }
+    a.push_undo()
+    let cur = a.layer_vis.get_cloned(li) ?? true
+    a.layer_vis[li] = !cur
 }

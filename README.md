@@ -29,6 +29,8 @@ The stage plan lives in [ROADMAP.md](ROADMAP.md).
   line and rectangle show a live preview while you drag.
 - **Palette** — the 16 PICO-8 colours plus transparent; click a swatch to pick, the current colour
   and its hex code show above the grid.
+- **Layers** — up to 4 layers per sprite: add / delete / select / hide, composited bottom → top;
+  undo snapshots cover layer and frame edits too.
 - **Frames & timeline** — up to 10 frames, `+` duplicates the current frame, `✕` deletes it, click a
   numbered chip to switch, `▶` plays the animation at 12 fps (`Space` toggles playback).
 - **Undo / Redo** — one step per stroke (line/rect = one step), 64 entries deep

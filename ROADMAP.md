@@ -36,12 +36,17 @@ Goal: the application itself looks like a pixel-art tool, not a generic app.
 - [x] CI publishes `PixelForge.exe` to GitHub Releases (`nightly` on main, tag name on `v*` tags)
 - Done when: screenshots show the pixel-style UI, all tests pass, CI artifact builds.
 
-## Stage 2 — Document model: layers × frames
+## Stage 2 — Document model: layers × frames — done
 
-- [ ] Layers per frame: name, visibility, opacity; add / delete / duplicate / reorder
-- [ ] Layer panel + frame timeline cells (Aseprite timeline grid)
-- [ ] Composite rendering (bottom → top) of the current frame
-- [ ] Undo/redo covers layer and frame structure edits, not only pixels
+- [x] Layers per frame: name, visibility; add (up to 4) / delete; all undoable
+- [x] Layer panel in the sidebar (eye toggle, name button = select, `+ LAYER`, `DEL`)
+- [x] Cel storage layer-major (`layer * frames + frame`); frames duplicate/delete across every layer
+- [x] Composite rendering (bottom → top, hidden layers skipped) of the current frame
+- [x] Undo/redo keeps whole-document snapshots, so layer and frame structure edits undo too
+- [x] Stage 1.1 fixes: hover highlight matches the pointer (InputEvent x/y are node-relative, no rect
+  subtraction); canvas pixels and tool icons are drawn with strokes so the WebAssembly renderer
+  paints them; labels get trailing padding so the browser host does not clip them
+- [ ] Layer opacity, rename, reorder; per-layer timeline grid (Stage 2.1)
 
 ## Stage 3 — Tools and editing
 
