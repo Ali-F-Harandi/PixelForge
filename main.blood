@@ -797,7 +797,7 @@ pub fn start(move a: App) -> u8 needs { ui.WindowHost, std.sys.Fs } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, std.sys.FsSys, ui.WindowHost } {
         let a = App.new()
         a.dir = std.sys.cwd() ?? ""
         start(move a)
