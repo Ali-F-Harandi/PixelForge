@@ -38,6 +38,23 @@ pub fn edit_surface(
     s.surface.edit_with(mut s.model, id, time_ns, basis, command, anchor, caret, data, pixel.draw, pixel.on_web)
 }
 
+/// Copies the current frame as a PNG (composite of visible layers) into out; returns the byte
+/// count. The page Download button calls this through the exposed wasm exports.
+@export("png_write")
+pub fn png_write(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let px = s.model.composite(s.model.cur)
+    let b = pixel.png_bytes(px)
+    let n = if b.len() < out.len() { b.len() } else { out.len() }
+    let i = 0u64
+    while i < n {
+        out[i] = b[i]
+        i += 1
+    }
+    n.to_u32()
+}
+
 @export("read_surface_text")
 pub fn read_surface_text(handle: u64, mut out: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }

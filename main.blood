@@ -20,6 +20,13 @@ namespace pixel
     AddLayer
     DelLayer
     ToggleVis(u64)
+    Copy
+    Cut
+    Paste
+    Clear
+    Nudge(i64, i64)
+    PickBg(i64, i64)
+    Esc
     Noop
 }
 
@@ -56,9 +63,8 @@ fn skin() -> Skin {
 }
 
 /// Paints one sprite row into a canvas band. Cells are horizontal canvas strokes (the browser
-/// renderer draws quads and strokes, not triangles): a checker base row, then the opaque runs,
-/// then the 1-pt grid when zoomed far in and an accent outline around the hovered cell.
-priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, row: u64, z: f32, k: Skin, hc: i64, hr: i64) {
+/// renderer draws quads and strokes, not triangles): a checker base row, then the opaque runs.
+priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, row: u64, z: f32, k: Skin) {
     let ymid = z * 0.5
     let total = 32.0 * z
     c.line(ui.canvas.Pt.new(0.0, ymid), ui.canvas.Pt.new(total, ymid), ui.canvas.StrokeStyle { width: z, ink: k.check_a })
@@ -84,31 +90,47 @@ priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, row: u64, z: f32, k: Skin, 
             c.line(ui.canvas.Pt.new(x0, ymid), ui.canvas.Pt.new(x1, ymid), ui.canvas.StrokeStyle { width: z, ink: ink })
         }
     }
-    if z >= 8.0 {
+}
+
+/// One overlay canvas over the whole sprite: pixel grid (zoom >= 8), the hovered cell and the
+/// selection marquee. Keeps the per-row band canvases to ~50 strokes each.
+priv fn paint_overlay(mut c: ui.canvas.Ctx, sp: f32, zp: f32, k: Skin, a: App) {
+    if zp >= 8.0 {
         let gs = ui.canvas.StrokeStyle.plain(k.grid)
-        let xb = 0.0
-        while xb <= total + 0.01 {
-            c.line(ui.canvas.Pt.new(xb, 0.0), ui.canvas.Pt.new(xb, z), gs)
-            xb += z
+        let i = 0u64
+        while i <= 32u64 {
+            let p = i.to_f32() * zp
+            c.line(ui.canvas.Pt.new(p, 0.0), ui.canvas.Pt.new(p, sp), gs)
+            c.line(ui.canvas.Pt.new(0.0, p), ui.canvas.Pt.new(sp, p), gs)
+            i += 1
         }
-        c.line(ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(total, 0.0), gs)
-        c.line(ui.canvas.Pt.new(0.0, z), ui.canvas.Pt.new(total, z), gs)
     }
-    if hc >= 0i64 && hr == row.to_i64() && hc < 32i64 {
+    if a.hc >= 0i64 && a.hr >= 0i64 && a.hc < 32i64 && a.hr < 32i64 {
         let hs = ui.canvas.StrokeStyle { width: 1.5, ink: k.accent }
-        let x0 = hc.to_f32() * z
-        let y0 = 1.0
-        let x1 = x0 + z
-        let y1 = z - 1.0
+        let x0 = a.hc.to_f32() * zp
+        let y0 = a.hr.to_f32() * zp
+        let x1 = x0 + zp
+        let y1 = y0 + zp
         c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y0), hs)
         c.line(ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x1, y1), hs)
         c.line(ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), hs)
         c.line(ui.canvas.Pt.new(x0, y1), ui.canvas.Pt.new(x0, y0), hs)
     }
+    if a.has_sel {
+        let ss = ui.canvas.StrokeStyle { width: 1.5, ink: k.text }
+        let x0 = a.sel_x.to_f32() * zp
+        let y0 = a.sel_y.to_f32() * zp
+        let x1 = (a.sel_x + a.sel_w).to_f32() * zp
+        let y1 = (a.sel_y + a.sel_h).to_f32() * zp
+        c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y0), ss)
+        c.line(ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x1, y1), ss)
+        c.line(ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), ss)
+        c.line(ui.canvas.Pt.new(x0, y1), ui.canvas.Pt.new(x0, y0), ss)
+    }
 }
 
 /// 8x8 pixel-art tool icons, row-major, '#' = ink.
-pub const ICONS: [str; 48] = [
+pub const ICONS: [str; 64] = [
     ".......#",
     "......##",
     ".....##.",
@@ -157,6 +179,22 @@ pub const ICONS: [str; 48] = [
     "#......#",
     "#......#",
     "########",
+    "........",
+    "..####..",
+    ".#....#.",
+    "#......#",
+    "#......#",
+    ".#....#.",
+    "..####..",
+    "........",
+    "##.##.##",
+    "#......#",
+    "#......#",
+    "........",
+    "........",
+    "#......#",
+    "#......#",
+    "##.##.##",
 ]
 
 /// Tool button: flat background stroke plus the 16x16 icon centred on it (both strokes, so the
@@ -225,7 +263,7 @@ priv fn tools_col(mut v: ui.View<Msg>, k: Skin, a: App) {
     let bg_st = v.style(ui.Style { bg: .Some(bgc), border_w: 1.0, border: .Some(k.border) })
     v.col("tools", ui.Box { w: .Fixed(44.0), gap: 4.0 }) { mut v =>
         let i = 0u64
-        while i < 6u64 {
+        while i < 8u64 {
             let active = a.tool == i.to_u8()
             let bgi = if active { k.accent } else { k.panel }
             let ink = if active { k.accent_ink } else { k.text }
@@ -248,13 +286,18 @@ priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, zp: f32
     let pane = v.style(ui.Style { bg: .Some(k.panel), border_w: 1.0, border: .Some(k.border) })
     let sp = 32.0 * zp
     v.col("center", ui.Box { h: .Fill, w: .Fill, style: pane, align: .Center, justify: .Center }) { mut v =>
-        v.col("sprite", ui.Box { w: .Fixed(sp), h: .Fixed(sp), gap: 0.0 }) { mut v =>
-            let row = 0u64
-            while row < 32u64 {
-                v.canvas("band${row}", ui.Size { w: sp, h: zp }) { mut c, _ =>
-                    paint_row(mut c, comp, row, zp, k, a.hc, a.hr)
+        v.stack("sprite", ui.Box { w: .Fixed(sp), h: .Fixed(sp) }) { mut v =>
+            v.col("bands", ui.Box { w: .Fixed(sp), h: .Fixed(sp), gap: 0.0 }) { mut v =>
+                let row = 0u64
+                while row < 32u64 {
+                    v.canvas("band@@{row}", ui.Size { w: sp, h: zp }) { mut c, _ =>
+                        paint_row(mut c, comp, row, zp, k)
+                    }
+                    row += 1
                 }
-                row += 1
+            }
+            v.canvas("overlay", ui.Size { w: sp, h: sp }) { mut c, _ =>
+                paint_overlay(mut c, sp, zp, k, a)
             }
         }
         v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
@@ -268,9 +311,20 @@ priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, zp: f32
                 .Move => {
                     let col = std.f32.floor(ev.x / zp).to_i64()
                     let rr = std.f32.floor(ev.y / zp).to_i64()
-                    if in_bounds(col, rr) { .Send(.Hover(col, rr)) } else { .Send(.Hover(-1, -1)) }
+                    let nc = if in_bounds(col, rr) { col } else { -1i64 }
+                    let nr = if in_bounds(col, rr) { rr } else { -1i64 }
+                    if nc == a.hc && nr == a.hr { .Pass } else { .Send(.Hover(nc, nr)) }
                 }
-                .Leave => .Send(.Hover(-1, -1)),
+                .Leave => {
+                    if a.hc == -1i64 && a.hr == -1i64 { .Pass } else { .Send(.Hover(-1, -1)) }
+                }
+                .Down { button, .. } => {
+                    if button is .Right {
+                        let col = std.f32.floor(ev.x / zp).to_i64()
+                        let rr = std.f32.floor(ev.y / zp).to_i64()
+                        if in_bounds(col, rr) { .Send(.PickBg(col, rr)) } else { .Pass }
+                    } else { .Pass }
+                }
                 _ => .Pass
             }
         })
@@ -415,11 +469,12 @@ priv fn help_panel(mut v: ui.View<Msg>, k: Skin) {
         v.text("h1", "KEYBOARD SHORTCUTS", h1)
         v.text("l1", "B  PENCIL      E  ERASER      G  FILL      I  PICKER", tx)
         v.text("l2", "L  LINE        R  RECT        X  SWAP FG / BG", tx)
-        v.text("l3", "CTRL+Z  UNDO   CTRL+Y  REDO   SPACE  PLAY / PAUSE", tx)
-        v.text("l4", "CTRL+S  SAVE PNG    F1 / ?  HELP    ESC  CLOSE", tx)
-        v.text("l5", "PALETTE: 16 COLOURS + TRANSPARENT    CANVAS: 32×32    LAYERS × FRAMES", mu)
+        v.text("l3", "CTRL+Z UNDO  CTRL+Y REDO  SPACE PLAY  CTRL+S SAVE PNG", tx)
+        v.text("l4", "CTRL+C COPY  CTRL+X CUT  CTRL+V PASTE  DEL CLEAR", tx)
+        v.text("l5", "ARROWS NUDGE SELECTION   RIGHT-CLICK PICK BG COLOUR", tx)
+        v.text("l6", "PALETTE: 16 COLOURS + TRANSPARENT    CANVAS: 32×32    LAYERS × FRAMES", mu)
         v.space()
-        v.text("l6", "PRESS F1 OR ESC TO CLOSE", mu)
+        v.text("l7", "PRESS F1 OR ESC TO CLOSE", mu)
     }
 }
 
@@ -445,7 +500,18 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, .Save)
     v.key(ui.KeyIn.Char { ch: '?' }, ui.Mods {}, .Help(true))
     v.key(ui.KeyIn.F { n: 1u8 }, ui.Mods {}, .Help(true))
-    v.key(ui.KeyIn.Escape, ui.Mods {}, .Help(false))
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .Esc)
+    v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { ctrl: true }, .Copy)
+    v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { cmd: true }, .Copy)
+    v.key(ui.KeyIn.Char { ch: 'x' }, ui.Mods { ctrl: true }, .Cut)
+    v.key(ui.KeyIn.Char { ch: 'x' }, ui.Mods { cmd: true }, .Cut)
+    v.key(ui.KeyIn.Char { ch: 'v' }, ui.Mods { ctrl: true }, .Paste)
+    v.key(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true }, .Paste)
+    v.key(ui.KeyIn.Delete, ui.Mods {}, .Clear)
+    v.key(ui.KeyIn.Left, ui.Mods {}, .Nudge(-1, 0))
+    v.key(ui.KeyIn.Right, ui.Mods {}, .Nudge(1, 0))
+    v.key(ui.KeyIn.Up, ui.Mods {}, .Nudge(0, -1))
+    v.key(ui.KeyIn.Down, ui.Mods {}, .Nudge(0, 1))
     v.key(ui.KeyIn.Space, ui.Mods {}, .PlayToggle)
 
     let tools_w = 44.0
@@ -520,6 +586,22 @@ pub fn on_core(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         .AddLayer => a.add_layer()
         .DelLayer => a.del_layer()
         .ToggleVis(i) => a.toggle_vis(i)
+        .Copy => a.copy_sel()
+        .Cut => a.cut_sel()
+        .Paste => a.paste_clip()
+        .Clear => a.clear_sel()
+        .Nudge(dx, dy) => a.nudge_sel(dx, dy)
+        .PickBg(c, r) => {
+            let v = get_px(a.composite(a.cur), c, r)
+            if v != 0u8 { a.bg = v }
+        }
+        .Esc => {
+            if a.help {
+                a.help = false
+            } else {
+                a.has_sel = false
+            }
+        }
         .Noop => ()
     }
     move cmds

@@ -186,3 +186,39 @@ test "png encoder writes a decodable file" {
         std.sys.Fs.write_atomic("pixel_png_test.png", b)?
     }
 }
+
+test "ellipse outline is closed and hollow" {
+    let f = new_frame()
+    draw_ellipse(mut f, 4, 4, 20, 16, 6u8)
+    assert get_px(f, 12, 4) == 6u8
+    assert get_px(f, 12, 16) == 6u8
+    assert get_px(f, 4, 10) == 6u8
+    assert get_px(f, 20, 10) == 6u8
+    assert get_px(f, 12, 10) == 0u8
+}
+
+test "selection: marquee, copy, clear, paste, nudge, undo" {
+    let a = App.new()
+    a.color = 5u8
+    a.begin(1, 1)
+    a.end_stroke()
+    a.tool = 7u8
+    a.begin(1, 1)
+    a.move_to(2, 2)
+    a.end_stroke()
+    assert a.has_sel
+    assert a.sel_x == 1i64 && a.sel_y == 1i64 && a.sel_w == 2i64 && a.sel_h == 2i64
+    a.copy_sel()
+    assert a.clip_w == 2i64 && a.clip_h == 2i64
+    a.clear_sel()
+    assert get_px(a.cel(0, 0), 1, 1) == 0u8
+    a.paste_clip()
+    assert get_px(a.cel(0, 0), 1, 1) == 5u8
+    a.nudge_sel(1, 0)
+    assert get_px(a.cel(0, 0), 1, 1) == 0u8
+    assert get_px(a.cel(0, 0), 2, 1) == 5u8
+    assert a.sel_x == 2i64
+    a.undo_step()
+    assert get_px(a.cel(0, 0), 1, 1) == 5u8
+    a.has_sel = false
+}

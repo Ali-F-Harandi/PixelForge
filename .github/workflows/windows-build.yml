@@ -115,6 +115,9 @@ jobs:
           echo "js from: $js_dir"
           cp "$js_dir"/abi.js "$js_dir"/trap.js "$js_dir"/host.js "$js_dir"/window.js "$js_dir"/render.js "$js_dir"/editor.js web/
           cp "$(find "$HOME/.cache/blood" -name shaders.wgsl.inc -print -quit)" web/ui.wgsl
+          # expose the wasm exports + surface handle so the page PNG download button can call png_write
+          sed -i 's|const handle = callExport(() => e.open_surface(width, height, reduced ? 1 : 0))|&; globalThis.__pfWasm = { exports: e, handle }|' web/window.js
+          grep -c '__pfWasm' web/window.js
           cp web/index.html web/index.html.bak-check 2>/dev/null || true
           rm -f web/index.html.bak-check
           ls -la web

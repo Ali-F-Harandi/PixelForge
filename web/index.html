@@ -18,6 +18,9 @@
              border:1px solid #3a3a52; cursor:crosshair; user-select:none; touch-action:pan-y }
   canvas, #access { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
   #error { color:#ffb6b5 }
+  #dl { font:inherit; background:#ff6b4a; color:#1c0d08; border:1px solid #ff6b4a; padding:7px 12px; cursor:pointer }
+  #dl:hover { background:#ff8a70 }
+  #dlmsg { color:#8a8aa6; margin-left:8px }
   footer { margin-top:10px; color:#8a8aa6; font-size:12px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap }
   @media(max-width:680px) { #surface { aspect-ratio: 4 / 5 } }
 </style>
@@ -31,5 +34,29 @@
   <p id="error" role="alert" hidden></p>
   <footer><span>Blood → WebAssembly · Windows exe in the releases · keys: B E G I L R X Ctrl+Z Ctrl+Y Space</span><a href="https://github.com/Ali-F-Harandi/PixelForge">GitHub</a></footer>
 </main>
+<p><button id="dl" type="button">DOWNLOAD SPRITE.PNG</button><span id="dlmsg"></span></p>
+<script type="module">
+  const dlBtn = document.getElementById("dl")
+  const dlMsg = document.getElementById("dlmsg")
+  dlBtn?.addEventListener("click", () => {
+    const w = globalThis.__pfWasm
+    if (!w || !w.exports) { dlMsg.textContent = "surface not ready"; return }
+    const e = w.exports
+    const cap = 65536
+    const ptr = e.blood_alloc(cap, 16) >>> 0
+    if (!ptr) { dlMsg.textContent = "alloc failed"; return }
+    let n = 0
+    try { n = e.png_write(w.handle, ptr, cap) >>> 0 } catch (err) { dlMsg.textContent = String(err); return }
+    if (n > 0) {
+      const bytes = new Uint8Array(e.memory.buffer, ptr, n).slice()
+      const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }))
+      const a = document.createElement("a")
+      a.href = url; a.download = "sprite.png"; document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1500)
+      dlMsg.textContent = "saved " + n + " bytes as sprite.png"
+    } else { dlMsg.textContent = "no pixels to save" }
+    e.blood_free(ptr, cap)
+  })
+</script>
 <script type="module" src="host.js"></script>
 </html>

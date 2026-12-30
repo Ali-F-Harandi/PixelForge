@@ -48,14 +48,19 @@ Goal: the application itself looks like a pixel-art tool, not a generic app.
   paints them; labels get trailing padding so the browser host does not clip them
 - [ ] Layer opacity, rename, reorder; per-layer timeline grid (Stage 2.1)
 
-## Stage 3 — Tools and editing
+## Stage 3 — Tools and editing — in progress
 
-- [ ] Rectangular selection: copy / cut / paste / clear / move
-- [ ] Filled rectangle and ellipse (+ ellipse outline)
-- [ ] Brush size 1–4 px, X-symmetry
+- [x] Rectangular selection (SELECT tool): marquee drag, Ctrl+C / Ctrl+X / Ctrl+V, Delete clears,
+  arrow keys nudge the selected pixels (undoable)
+- [x] Ellipse outline tool (in addition to line and rect)
+- [x] Right-click picks the secondary (BG) colour
+- [x] Web: PNG download in the browser (`png_write` wasm export + Download button), hover messages
+  only when the cell changes (was rebuilding on every pointer move), and one overlay canvas for
+  grid + hover + selection instead of per-row grid strokes (web lag fix)
+- [ ] Filled rectangle / ellipse, brush size 1–4 px, X-symmetry
 - [ ] Replace-colour and shading tools
-- [ ] Pan and zoom controls (wheel, `+`/`-`/`0`, fit to window)
-- [ ] Right-click sets the secondary (background) colour
+- [ ] Pan and zoom controls (wheel, +/-/0, fit to window)
+- [ ] Selection clips drawing (paint only inside the marquee)
 
 ## Stage 4 — Files and formats
 

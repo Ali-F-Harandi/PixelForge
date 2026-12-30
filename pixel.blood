@@ -74,6 +74,44 @@ pub fn draw_rect(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
     }
 }
 
+/// Ellipse outline inscribed in the (ax,ay)-(bx,by) bounding box.
+pub fn draw_ellipse(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
+    let x0 = if ax < bx { ax } else { bx }
+    let x1 = if ax < bx { bx } else { ax }
+    let y0 = if ay < by { ay } else { by }
+    let y1 = if ay < by { by } else { ay }
+    let cx = (x0 + x1).to_f32() * 0.5
+    let cy = (y0 + y1).to_f32() * 0.5
+    let rx = std.f32.max((x1 - x0).to_f32() * 0.5, 0.5)
+    let ry = std.f32.max((y1 - y0).to_f32() * 0.5, 0.5)
+    let xi = x0
+    while xi <= x1 {
+        let t = (xi.to_f32() - cx) / rx
+        let s = 1.0 - t * t
+        if s >= 0.0 {
+            let oy = ry * std.f32.sqrt(s)
+            let ya = std.f32.round(cy - oy).to_i64()
+            let yb = std.f32.round(cy + oy).to_i64()
+            set_px(mut px, xi, ya, v)
+            set_px(mut px, xi, yb, v)
+        }
+        xi += 1
+    }
+    let yi = y0
+    while yi <= y1 {
+        let t = (yi.to_f32() - cy) / ry
+        let s = 1.0 - t * t
+        if s >= 0.0 {
+            let ox = rx * std.f32.sqrt(s)
+            let xa = std.f32.round(cx - ox).to_i64()
+            let xb = std.f32.round(cx + ox).to_i64()
+            set_px(mut px, xa, yi, v)
+            set_px(mut px, xb, yi, v)
+        }
+        yi += 1
+    }
+}
+
 /// 4-connected flood fill starting at `(sx, sy)`.
 pub fn flood_fill(mut px: Vec<u8>, sx: i64, sy: i64, v: u8) {
     if !in_bounds(sx, sy) { return }
@@ -197,9 +235,17 @@ pub struct App {
     pub hc: i64 = -1
     pub hr: i64 = -1
     pub help: bool = false
+    pub has_sel: bool = false
+    pub sel_x: i64 = 0
+    pub sel_y: i64 = 0
+    pub sel_w: i64 = 0
+    pub sel_h: i64 = 0
+    pub clip: Vec<u8> = []
+    pub clip_w: i64 = 0
+    pub clip_h: i64 = 0
 }
 
-pub const TOOL_NAMES: [str; 6] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT "]
+pub const TOOL_NAMES: [str; 8] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT ", "ELLIPSE ", "SELECT "]
 
 pub fn App.new() -> App {
     let cels: Vec<Vec<u8>> = []
@@ -233,6 +279,14 @@ pub fn App.new() -> App {
         hc: -1
         hr: -1
         help: false
+        has_sel: false
+        sel_x: 0
+        sel_y: 0
+        sel_w: 0
+        sel_h: 0
+        clip: Vec.new<u8>()
+        clip_w: 0
+        clip_h: 0
     }
 }
 
@@ -328,6 +382,18 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
         if v != 0u8 { a.color = v }
         return
     }
+    if t == 7u8 {
+        a.dragging = true
+        a.has_last = true
+        a.sc = c
+        a.sr = r
+        a.sel_x = c
+        a.sel_y = r
+        a.sel_w = 1
+        a.sel_h = 1
+        a.has_sel = true
+        return
+    }
     let before = a.cel(a.sel, a.cur)
     a.snap = before.clone()
     a.sc = c
@@ -336,11 +402,12 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
     a.lr = r
     a.has_last = true
     a.push_undo()
-    if t == 4u8 || t == 5u8 {
+    if t == 4u8 || t == 5u8 || t == 6u8 {
         a.dragging = true
         let f = a.cel(a.sel, a.cur)
         if t == 4u8 { draw_line(mut f, c, r, c, r, a.color) }
-        else { draw_rect(mut f, c, r, c, r, a.color) }
+        else if t == 5u8 { draw_rect(mut f, c, r, c, r, a.color) }
+        else { draw_ellipse(mut f, c, r, c, r, a.color) }
         a.set_cel(a.sel, a.cur, move f)
         return
     }
@@ -363,6 +430,19 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
 pub fn App.move_to(mut a: App, c: i64, r: i64) {
     if !a.dragging || !a.has_last { return }
     let t = a.tool
+    if t == 7u8 {
+        let cc = if c < 0i64 { 0i64 } else if c > 31i64 { 31i64 } else { c }
+        let rr = if r < 0i64 { 0i64 } else if r > 31i64 { 31i64 } else { r }
+        let x0 = if a.sc < cc { a.sc } else { cc }
+        let y0 = if a.sr < rr { a.sr } else { rr }
+        let x1 = if a.sc < cc { cc } else { a.sc }
+        let y1 = if a.sr < rr { rr } else { a.sr }
+        a.sel_x = x0
+        a.sel_y = y0
+        a.sel_w = x1 - x0 + 1i64
+        a.sel_h = y1 - y0 + 1i64
+        return
+    }
     if t == 0u8 || t == 1u8 {
         let v = if t == 1u8 { 0u8 } else { a.color }
         let f = a.cel(a.sel, a.cur)
@@ -375,6 +455,10 @@ pub fn App.move_to(mut a: App, c: i64, r: i64) {
     } else if t == 5u8 {
         let f = a.snap.clone()
         draw_rect(mut f, a.sc, a.sr, c, r, a.color)
+        a.set_cel(a.sel, a.cur, move f)
+    } else if t == 6u8 {
+        let f = a.snap.clone()
+        draw_ellipse(mut f, a.sc, a.sr, c, r, a.color)
         a.set_cel(a.sel, a.cur, move f)
     }
     a.lc = c
@@ -507,4 +591,113 @@ pub fn App.toggle_vis(mut a: App, li: u64) {
     a.push_undo()
     let cur = a.layer_vis.get_cloned(li) ?? true
     a.layer_vis[li] = !cur
+}
+
+/// Copies the selected rectangle into the clipboard.
+pub fn App.copy_sel(mut a: App) {
+    if !a.has_sel || a.sel_w <= 0i64 || a.sel_h <= 0i64 { return }
+    let cel = a.cel(a.sel, a.cur)
+    let buf: Vec<u8> = []
+    let yy = 0i64
+    while yy < a.sel_h {
+        let xx = 0i64
+        while xx < a.sel_w {
+            buf.push(get_px(cel, a.sel_x + xx, a.sel_y + yy))
+            xx += 1
+        }
+        yy += 1
+    }
+    a.clip = buf
+    a.clip_w = a.sel_w
+    a.clip_h = a.sel_h
+}
+
+/// Clears the selected rectangle to transparent (undoable).
+pub fn App.clear_sel(mut a: App) {
+    if !a.has_sel || a.sel_w <= 0i64 || a.sel_h <= 0i64 { return }
+    a.push_undo()
+    let f = a.cel(a.sel, a.cur)
+    let yy = 0i64
+    while yy < a.sel_h {
+        let xx = 0i64
+        while xx < a.sel_w {
+            set_px(mut f, a.sel_x + xx, a.sel_y + yy, 0u8)
+            xx += 1
+        }
+        yy += 1
+    }
+    a.set_cel(a.sel, a.cur, move f)
+}
+
+/// Copy + clear.
+pub fn App.cut_sel(mut a: App) {
+    a.copy_sel()
+    a.clear_sel()
+}
+
+/// Pastes the clipboard at the selection origin (or 0,0); transparent pixels are skipped.
+pub fn App.paste_clip(mut a: App) {
+    if a.clip_w <= 0i64 || a.clip_h <= 0i64 { return }
+    a.push_undo()
+    let ox = if a.has_sel { a.sel_x } else { 0i64 }
+    let oy = if a.has_sel { a.sel_y } else { 0i64 }
+    let f = a.cel(a.sel, a.cur)
+    let yy = 0i64
+    while yy < a.clip_h {
+        let xx = 0i64
+        while xx < a.clip_w {
+            let v = a.clip[(yy * a.clip_w + xx).to_u64()]
+            if v != 0u8 { set_px(mut f, ox + xx, oy + yy, v) }
+            xx += 1
+        }
+        yy += 1
+    }
+    a.set_cel(a.sel, a.cur, move f)
+    a.has_sel = true
+    a.sel_x = ox
+    a.sel_y = oy
+    a.sel_w = a.clip_w
+    a.sel_h = a.clip_h
+}
+
+/// Moves the pixels inside the selection by (dx, dy) cells and moves the selection with them.
+pub fn App.nudge_sel(mut a: App, dx: i64, dy: i64) {
+    if !a.has_sel || a.sel_w <= 0i64 || a.sel_h <= 0i64 { return }
+    let src = a.cel(a.sel, a.cur)
+    let buf: Vec<u8> = []
+    let yy = 0i64
+    while yy < a.sel_h {
+        let xx = 0i64
+        while xx < a.sel_w {
+            buf.push(get_px(src, a.sel_x + xx, a.sel_y + yy))
+            xx += 1
+        }
+        yy += 1
+    }
+    a.push_undo()
+    let f = a.cel(a.sel, a.cur)
+    let cy = 0i64
+    while cy < a.sel_h {
+        let cx = 0i64
+        while cx < a.sel_w {
+            set_px(mut f, a.sel_x + cx, a.sel_y + cy, 0u8)
+            cx += 1
+        }
+        cy += 1
+    }
+    let nx = a.sel_x + dx
+    let ny = a.sel_y + dy
+    let wy = 0i64
+    while wy < a.sel_h {
+        let wx = 0i64
+        while wx < a.sel_w {
+            let v = buf[(wy * a.sel_w + wx).to_u64()]
+            if v != 0u8 { set_px(mut f, nx + wx, ny + wy, v) }
+            wx += 1
+        }
+        wy += 1
+    }
+    a.set_cel(a.sel, a.cur, move f)
+    a.sel_x = nx
+    a.sel_y = ny
 }
