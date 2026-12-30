@@ -62,12 +62,14 @@ Goal: the application itself looks like a pixel-art tool, not a generic app.
 - [ ] Pan and zoom controls (wheel, +/-/0, fit to window)
 - [ ] Selection clips drawing (paint only inside the marquee)
 
-## Stage 4 — Files and formats
+## Stage 4 — Files and formats — in progress
 
-- [ ] Project file `.pxf` (zlib-compressed binary: size, frames, layers, palette)
-- [ ] New sprite dialog (16×16, 32×32, 64×64, custom), resize canvas
-- [ ] Open PNG as a sprite (inflate + unfilter decoder)
-- [ ] Export: current frame PNG, sprite sheet, PNG sequence
+- [x] Project file `.pxf`: PFX1 + zlib(32x32, frames, layers, names, visibility, cels) — save + open, round-trip tested
+- [x] Export: current frame PNG, sprite sheet (`spritesheet.png`, frames side by side), PNG sequence (`sprite_N.png`)
+- [x] Open PNG as a sprite: 8-bit RGB/RGBA decode (inflate + PNG filters 0–4), nearest-palette mapping, top-left 32x32
+- [x] FILE row in the UI: PNG · SHEET · SEQ · SAVE PXF · OPEN PXF · OPEN PNG
+- [ ] New sprite dialog (16x16 / 32x32 / 64x64 / custom) + resize canvas (`W`/`H` are still constant 32)
+- [ ] Project palette stored in the .pxf (currently the fixed PICO-8 palette)
 
 ## Stage 5 — Animation workflow
 

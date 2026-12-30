@@ -27,6 +27,11 @@ namespace pixel
     Nudge(i64, i64)
     PickBg(i64, i64)
     Esc
+    ExportSheet
+    ExportSeq
+    SavePxf
+    OpenPxf
+    OpenPng
     Noop
 }
 
@@ -231,10 +236,6 @@ priv fn header(mut v: ui.View<Msg>, k: Skin, a: App) {
         bg: .Some(k.panel2), hover_bg: .Some(k.hover), border_w: 1.0, border: .Some(k.border),
         color: .Some(k.text), font: ui.Font.aligned(11.0, ui.FACE_MONO, .Center)
     })
-    let save_st = v.style(ui.Style {
-        bg: .Some(k.accent), border_w: 1.0, border: .Some(k.accent), color: .Some(k.accent_ink),
-        font: ui.Font.aligned(11.0, ui.FACE_MONO, .Center)
-    })
     let stat = v.style(ui.Style { color: .Some(k.accent), font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right) })
     v.row("head", ui.Box { align: .Center, gap: 8.0, h: .Fixed(28.0) }) { mut v =>
         v.col("brand", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), style: brand, align: .Center, justify: .Center }) { mut v =>
@@ -251,7 +252,22 @@ priv fn header(mut v: ui.View<Msg>, k: Skin, a: App) {
         v.button_box("helpb", "?", .Fixed(26.0), .Fixed(24.0), bst, .Help(true))
         v.button_box("undo", "UNDO", .Fixed(48.0), .Fixed(24.0), bst, .Undo)
         v.button_box("redo", "REDO", .Fixed(48.0), .Fixed(24.0), bst, .Redo)
-        v.button_box("save", "SAVE PNG", .Fixed(80.0), .Fixed(24.0), save_st, .Save)
+    }
+}
+
+priv fn file_row(mut v: ui.View<Msg>, k: Skin) {
+    let fb = v.style(ui.Style {
+        bg: .Some(k.panel2), hover_bg: .Some(k.hover), border_w: 1.0, border: .Some(k.border),
+        color: .Some(k.text), font: ui.Font.aligned(10.0, ui.FACE_MONO, .Center)
+    })
+    v.row("fileops", ui.Box { h: .Fixed(20.0), align: .Center, gap: 4.0 }) { mut v =>
+        v.button_box("fpn", "PNG", .Fixed(34.0), .Fixed(20.0), fb, .Save)
+        v.button_box("fsheet", "SHEET", .Fixed(52.0), .Fixed(20.0), fb, .ExportSheet)
+        v.button_box("fseq", "SEQ", .Fixed(34.0), .Fixed(20.0), fb, .ExportSeq)
+        v.button_box("fspxf", "SAVE PXF", .Fixed(74.0), .Fixed(20.0), fb, .SavePxf)
+        v.button_box("fopxf", "OPEN PXF", .Fixed(74.0), .Fixed(20.0), fb, .OpenPxf)
+        v.button_box("fopng", "OPEN PNG", .Fixed(74.0), .Fixed(20.0), fb, .OpenPng)
+        v.space()
     }
 }
 
@@ -517,16 +533,18 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     let tools_w = 44.0
     let side_w = if compact { 118.0 } else { 148.0 }
     let head_h = 28.0
+    let file_h = 20.0
     let time_h = 46.0
     let status_h = 16.0
     let gap = 8.0
     let cw = w - pad * 2.0 - tools_w - side_w - gap * 2.0
-    let ch = h - pad * 2.0 - head_h - time_h - status_h - gap * 3.0
+    let ch = h - pad * 2.0 - head_h - file_h - time_h - status_h - gap * 4.0
     let zp = std.f32.clamp(std.f32.floor(std.f32.min(cw, ch) / 32.0), 4.0, 24.0)
 
     let root = v.style(ui.Style { bg: .Some(k.bg), pad: ui.Insets.all(pad) })
     v.col("root", ui.Box { h: .Fill, gap, style: root }) { mut v =>
         header(mut v, k, a)
+        file_row(mut v, k)
         if a.help {
             help_panel(mut v, k)
         } else {
@@ -602,6 +620,11 @@ pub fn on_core(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
                 a.has_sel = false
             }
         }
+        .ExportSheet => ()
+        .ExportSeq => ()
+        .SavePxf => ()
+        .OpenPxf => ()
+        .OpenPng => ()
         .Noop => ()
     }
     move cmds
@@ -614,15 +637,104 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> ne
             a.status = if ok { "SAVED sprite.png" } else { "SAVE FAILED" }
             move cmds
         }
+        .ExportSheet => {
+            let ok = export_sheet(a)
+            a.status = if ok { "SAVED spritesheet.png" } else { "EXPORT FAILED" }
+            move cmds
+        }
+        .ExportSeq => {
+            let ok = export_seq(a)
+            a.status = if ok { "SAVED sprite_N.png" } else { "EXPORT FAILED" }
+            move cmds
+        }
+        .SavePxf => {
+            let ok = save_pxf(a)
+            a.status = if ok { "SAVED sprite.pxf" } else { "SAVE FAILED" }
+            move cmds
+        }
+        .OpenPxf => {
+            let ok = open_pxf(mut a)
+            a.status = if ok { "OPENED sprite.pxf" } else { "OPEN FAILED" }
+            move cmds
+        }
+        .OpenPng => {
+            let ok = open_png(mut a)
+            a.status = if ok { "OPENED sprite.png" } else { "OPEN FAILED" }
+            move cmds
+        }
         _ => on_core(mut a, msg, cmds)
     }
+}
+
+fn write_fail() -> bool needs { std.sys.Fs } {
+    false
+}
+
+fn export_sheet(a: App) -> bool needs { std.sys.Fs } {
+    let rgba = spritesheet_rgba(a)
+    let b = png_rgba(a.nframes * 32u64, 32u64, rgba)
+    std.sys.Fs.write_atomic("spritesheet.png", b) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+fn export_seq(a: App) -> bool needs { std.sys.Fs } {
+    let f = 0u64
+    while f < a.nframes {
+        let px = a.composite(f)
+        let b = png_bytes(px)
+        let name: str = "sprite_"
+        name.push(std.text.show(f + 1u64))
+        name.push(".png")
+        std.sys.Fs.write_atomic(name, b) catch { std.sys.IoError { .. } => return false }
+        f += 1
+    }
+    true
+}
+
+fn save_pxf(a: App) -> bool needs { std.sys.Fs } {
+    let b = to_pxf(a)
+    std.sys.Fs.write_atomic("sprite.pxf", b) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+fn open_pxf(mut a: App) -> bool needs { std.sys.Fs } {
+    let b = std.sys.Fs.read("sprite.pxf") catch { std.sys.IoError { .. } => return false }
+    load_pxf(mut a, b)
+}
+
+fn open_png(mut a: App) -> bool needs { std.sys.Fs } {
+    let b = std.sys.Fs.read("sprite.png") catch { std.sys.IoError { .. } => return false }
+    let .Some((w, h, rgba)) = decode_png(b) else { return false }
+    let idx = rgba_to_indices(w, h, rgba)
+    a.load_indices(w, h, idx)
+    true
 }
 
 /// Handler for the browser (wasm) build: no filesystem.
 pub fn on_web(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .Save => {
-            a.status = "SAVE PNG: DESKTOP BUILD ONLY"
+            a.status = "SAVE PNG: USE DOWNLOAD BUTTON BELOW"
+            move cmds
+        }
+        .ExportSheet => {
+            a.status = "SHEET EXPORT: DESKTOP BUILD ONLY"
+            move cmds
+        }
+        .ExportSeq => {
+            a.status = "PNG SEQUENCE: DESKTOP BUILD ONLY"
+            move cmds
+        }
+        .SavePxf => {
+            a.status = "PX PROJECT: DESKTOP BUILD ONLY"
+            move cmds
+        }
+        .OpenPxf => {
+            a.status = "PX PROJECT: DESKTOP BUILD ONLY"
+            move cmds
+        }
+        .OpenPng => {
+            a.status = "OPEN PNG: DESKTOP BUILD ONLY"
             move cmds
         }
         _ => on_core(mut a, msg, cmds)

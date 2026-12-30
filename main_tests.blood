@@ -23,6 +23,9 @@ test "window renders and dispatches paint, undo and frames" {
         assert a.nframes == 2u64
         ui.dispatch_with(mut scene, mut a, .Frame(0), draw, on)
         assert a.cur == 0u64
+        ui.dispatch_with(mut scene, mut a, .ExportSheet, draw, on)
+        ui.dispatch_with(mut scene, mut a, .ExportSeq, draw, on)
+        ui.dispatch_with(mut scene, mut a, .SavePxf, draw, on)
         ui.dispatch_with(mut scene, mut a, .AddLayer, draw, on)
         assert a.nlayers == 2u64
         ui.dispatch_with(mut scene, mut a, .Layer(0), draw, on)
