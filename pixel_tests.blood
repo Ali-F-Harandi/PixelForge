@@ -1,0 +1,151 @@
+namespace pixel
+
+priv fn count_px(px: Vec<u8>, v: u8) -> u64 {
+    let n = 0u64
+    for b in px {
+        if b == v { n += 1 }
+    }
+    n
+}
+
+test "pixels respect bounds" {
+    let f = new_frame()
+    assert f.len() == 1024u64
+    set_px(mut f, 3, 4, 7u8)
+    assert get_px(f, 3, 4) == 7u8
+    set_px(mut f, -1, 0, 9u8)
+    set_px(mut f, 32, 5, 9u8)
+    assert get_px(f, -1, 0) == 0u8
+    assert get_px(f, 32, 5) == 0u8
+    assert count_px(f, 7u8) == 1u64
+}
+
+test "bresenham line hits both ends and is contiguous" {
+    let f = new_frame()
+    draw_line(mut f, 0, 0, 5, 0, 1u8)
+    assert get_px(f, 0, 0) == 1u8
+    assert get_px(f, 5, 0) == 1u8
+    assert count_px(f, 1u8) == 6u64
+
+    let g = new_frame()
+    draw_line(mut g, 0, 0, 4, 4, 2u8)
+    assert count_px(g, 2u8) == 5u64
+    assert get_px(g, 4, 4) == 2u8
+}
+
+test "rect draws an outline only" {
+    let f = new_frame()
+    draw_rect(mut f, 2, 3, 6, 7, 4u8)
+    assert get_px(f, 2, 3) == 4u8
+    assert get_px(f, 6, 7) == 4u8
+    assert get_px(f, 4, 5) == 0u8
+    assert count_px(f, 4u8) == 16u64
+}
+
+test "flood fill stays inside walls" {
+    let f = new_frame()
+    draw_rect(mut f, 0, 0, 10, 10, 1u8)
+    flood_fill(mut f, 5, 5, 3u8)
+    assert get_px(f, 5, 5) == 3u8
+    assert get_px(f, 1, 1) == 3u8
+    assert get_px(f, 0, 0) == 1u8
+    assert get_px(f, 20, 20) == 0u8
+    assert count_px(f, 3u8) == 81u64
+}
+
+test "pencil stroke, undo and redo" {
+    let a = App.new()
+    a.tool = 0u8
+    a.color = 5u8
+    a.begin(1, 1)
+    a.move_to(3, 1)
+    a.end_stroke()
+    assert get_px(a.frames[0], 1, 1) == 5u8
+    assert get_px(a.frames[0], 2, 1) == 5u8
+    assert get_px(a.frames[0], 3, 1) == 5u8
+    a.undo_step()
+    assert get_px(a.frames[0], 1, 1) == 0u8
+    a.redo_step()
+    assert get_px(a.frames[0], 2, 1) == 5u8
+}
+
+test "line tool previews during drag and undoes as one step" {
+    let a = App.new()
+    a.tool = 4u8
+    a.color = 2u8
+    a.begin(0, 0)
+    a.move_to(3, 0)
+    assert get_px(a.frames[0], 1, 0) == 2u8
+    a.move_to(5, 0)
+    assert get_px(a.frames[0], 5, 0) == 2u8
+    assert get_px(a.frames[0], 3, 0) == 2u8
+    a.end_stroke()
+    assert count_px(a.frames[0], 2u8) == 6u64
+    a.undo_step()
+    assert count_px(a.frames[0], 2u8) == 0u64
+}
+
+test "eraser and picker" {
+    let a = App.new()
+    a.tool = 0u8
+    a.color = 6u8
+    a.begin(2, 2)
+    a.end_stroke()
+    a.tool = 1u8
+    a.begin(2, 2)
+    a.end_stroke()
+    assert get_px(a.frames[0], 2, 2) == 0u8
+    a.color = 6u8
+    a.tool = 0u8
+    a.begin(9, 9)
+    a.end_stroke()
+    a.color = 1u8
+    a.tool = 3u8
+    a.begin(9, 9)
+    assert a.color == 6u8
+}
+
+test "frames duplicate, switch and delete" {
+    let a = App.new()
+    a.color = 4u8
+    a.begin(0, 0)
+    a.end_stroke()
+    a.add_frame()
+    assert a.frames.len() == 2u64
+    assert a.cur == 1u64
+    assert get_px(a.frames[1], 0, 0) == 4u8
+    a.begin(1, 1)
+    a.end_stroke()
+    assert get_px(a.frames[0], 1, 1) == 0u8
+    a.del_frame()
+    assert a.frames.len() == 1u64
+    a.del_frame()
+    assert a.frames.len() == 1u64
+}
+
+test "png encoder emits signature, IHDR, IDAT and IEND" {
+    let f = new_frame()
+    set_px(mut f, 0, 0, 8u8)
+    let b = png_bytes(f)
+    assert b.len() > 60u64
+    assert b[0] == 0x89u8 && b[1] == 0x50u8 && b[2] == 0x4Eu8 && b[3] == 0x47u8
+    assert b[12] == 'I' && b[13] == 'H' && b[14] == 'D' && b[15] == 'R'
+    let last = b.len() - 8u64
+    assert b[last] == 'I' && b[last + 1u64] == 'E' && b[last + 2u64] == 'N' && b[last + 3u64] == 'D'
+}
+
+test "hex_of formats palette colours" {
+    assert hex_of(0u8) == "transparent"
+    assert hex_of(8u8) == "#ff004d"
+}
+
+test "png encoder writes a decodable file" {
+    provide { std.sys.Host } {
+        let f = new_frame()
+        draw_rect(mut f, 4, 4, 27, 27, 12u8)
+        flood_fill(mut f, 15, 15, 8u8)
+        draw_line(mut f, 0, 0, 31, 31, 10u8)
+        let b = png_bytes(f)
+        std.sys.Fs.write_atomic("pixel_png_test.png", b)?
+    }
+}

@@ -1,0 +1,14 @@
+# build outputs
+*.exe
+*.pdb
+*.obj
+*.o
+*.lib
+
+# test / runtime artifacts
+sprite.png
+pixel_png_test.png
+
+# blood caches
+.blood/
+target/

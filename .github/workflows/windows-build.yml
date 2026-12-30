@@ -1,0 +1,62 @@
+name: windows-build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood 0.0.27
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '0.0.27'
+          $base = "https://github.com/anomalyco/blood/releases/download/v$ver"
+          $zip = "blood-$ver-windows-x86_64.zip"
+          Invoke-WebRequest "$base/$zip" -OutFile $zip
+          Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile SHA256SUMS.txt
+          $want = ((Select-String -Path SHA256SUMS.txt -SimpleMatch "  $zip").Line -split '\s+')[0]
+          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($want.ToLower() -ne $got) { throw "SHA-256 mismatch: $got != $want" }
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\blood" -Force
+          "$env:RUNNER_TEMP\blood\bin" | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
+          "BLOOD_CPU=x86-64" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          & "$env:RUNNER_TEMP\blood\bin\blood.exe" --version
+
+      - name: Toolchain info
+        shell: pwsh
+        run: |
+          blood --version
+          clang --version
+          lld-link --version
+
+      - name: Test
+        shell: pwsh
+        run: blood test
+
+      - name: Build Windows exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          blood build pixel.main --target windows-x64 -o PixelForge.exe
+          Get-Item PixelForge.exe | Select-Object Name, Length
+          $b = [System.IO.File]::ReadAllBytes((Resolve-Path PixelForge.exe))
+          if ($b[0] -ne 0x4D -or $b[1] -ne 0x5A) { throw 'not a PE file' }
+          "sha256: " + (Get-FileHash PixelForge.exe -Algorithm SHA256).Hash.ToLower()
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PixelForge-windows-x64
+          path: PixelForge.exe
+          if-no-files-found: error

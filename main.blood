@@ -1,0 +1,300 @@
+namespace pixel
+
+@derive(Copy, Eq) enum Msg {
+    Tool(u8)
+    Color(u8)
+    Frame(u64)
+    AddFrame
+    DelFrame
+    PlayToggle
+    Tick
+    Undo
+    Redo
+    Save
+    Saved(bool)
+    Paint(u8, i64, i64)
+    Noop
+}
+
+struct Skin {
+    bg: ui.Color
+    panel: ui.Color
+    panel2: ui.Color
+    border: ui.Color
+    text: ui.Color
+    muted: ui.Color
+    accent: ui.Color
+    accent_ink: ui.Color
+    check_a: ui.Color
+    check_b: ui.Color
+    hover: ui.Color
+}
+
+fn skin() -> Skin {
+    Skin {
+        bg: ui.Color.from_rgb(0x14141Cu32, 1.0)
+        panel: ui.Color.from_rgb(0x1E1E2Au32, 1.0)
+        panel2: ui.Color.from_rgb(0x282836u32, 1.0)
+        border: ui.Color.from_rgb(0x363648u32, 1.0)
+        text: ui.Color.from_rgb(0xEDEDF6u32, 1.0)
+        muted: ui.Color.from_rgb(0x8C8CA8u32, 1.0)
+        accent: ui.Color.from_rgb(0xFF6B4Au32, 1.0)
+        accent_ink: ui.Color.from_rgb(0x1C0D08u32, 1.0)
+        check_a: ui.Color.from_rgb(0x20202Cu32, 1.0)
+        check_b: ui.Color.from_rgb(0x2A2A3Au32, 1.0)
+        hover: ui.Color.from_rgb(0x31314Au32, 1.0)
+    }
+}
+
+/// Paints one sprite row into a canvas band (one quad per pixel, checker under transparency).
+priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, row: u64, z: f32, k: Skin) {
+    let col: u64 = 0
+    while col < 32u64 {
+        let i = px[row * 32u64 + col]
+        let ink = if i == 0u8 {
+            if ((row + col) & 1u64) == 0u64 { k.check_a } else { k.check_b }
+        } else {
+            ui.Color.from_rgb(PAL[i.to_u64()], 1.0)
+        }
+        let x0 = col.to_f32() * z
+        let x1 = x0 + z
+        c.tri_solid(ui.canvas.Pt.new(x0, 0.0), ui.canvas.Pt.new(x1, 0.0), ui.canvas.Pt.new(x1, z), ink, 0u32)
+        c.tri_solid(ui.canvas.Pt.new(x0, 0.0), ui.canvas.Pt.new(x1, z), ui.canvas.Pt.new(x0, z), ink, 0u32)
+        col += 1
+    }
+}
+
+priv fn header(mut v: ui.View<Msg>, k: Skin, a: App) {
+    let brand = v.style(ui.Style { bg: .Some(k.accent), radius: 8.0 })
+    let btxt = v.style(ui.Style { color: .Some(k.accent_ink), font: ui.Font.aligned(12.0, ui.FACE_BOLD, .Center) })
+    let name = v.style(ui.Style { color: .Some(k.text), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
+    let sub = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    let bst = v.style(ui.Style {
+        bg: .Some(k.panel), hover_bg: .Some(k.hover), radius: 9.0, border_w: 1.0, border: .Some(k.border),
+        color: .Some(k.text), font: ui.Font.aligned(16.0, ui.FACE_MEDIUM, .Center)
+    })
+    let save_st = v.style(ui.Style {
+        bg: .Some(k.accent), radius: 9.0, color: .Some(k.accent_ink),
+        font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
+    })
+    let stat = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Right) })
+    v.row("head", ui.Box { align: .Center, gap: 8.0, h: .Fixed(34.0) }) { mut v =>
+        v.col("brand", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), style: brand, align: .Center, justify: .Center }) { mut v =>
+            v.text("m", "PF", btxt)
+        }
+        v.col("ttl", ui.Box { gap: 0.0 }) { mut v =>
+            v.text("n", "PixelForge", name)
+            v.text("s", "pixel art studio", sub)
+        }
+        v.space()
+        if a.status != "" {
+            v.text("st", a.status, stat)
+        }
+        v.button_box("undo", "↶", .Fixed(34.0), .Fixed(30.0), bst, .Undo)
+        v.button_box("redo", "↷", .Fixed(34.0), .Fixed(30.0), bst, .Redo)
+        v.button_box("save", "Save PNG", .Fixed(88.0), .Fixed(30.0), save_st, .Save)
+    }
+}
+
+priv fn tools_col(mut v: ui.View<Msg>, k: Skin, a: App) {
+    let off = v.style(ui.Style {
+        bg: .Some(k.panel), hover_bg: .Some(k.hover), radius: 10.0, border_w: 1.0, border: .Some(k.border),
+        color: .Some(k.text), font: ui.Font.aligned(17.0, ui.FACE_MEDIUM, .Center)
+    })
+    let on = v.style(ui.Style {
+        bg: .Some(k.accent), radius: 10.0, color: .Some(k.accent_ink),
+        font: ui.Font.aligned(17.0, ui.FACE_BOLD, .Center)
+    })
+    v.col("tools", ui.Box { w: .Fixed(44.0), gap: 6.0 }) { mut v =>
+        let i = 0u64
+        while i < 6u64 {
+            let st = if a.tool == i.to_u8() { on } else { off }
+            v.button_box("t${i}", TOOL_GLYPHS[i], .Fixed(44.0), .Fixed(40.0), st, .Tool(i.to_u8()))
+            i += 1
+        }
+    }
+}
+
+priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, zp: f32) {
+    let pane = v.style(ui.Style { bg: .Some(k.panel), radius: 16.0, border_w: 1.0, border: .Some(k.border) })
+    let sp = 32.0 * zp
+    v.col("center", ui.Box { h: .Fill, w: .Fill, style: pane, align: .Center, justify: .Center }) { mut v =>
+        v.col("sprite", ui.Box { w: .Fixed(sp), h: .Fixed(sp), gap: 0.0 }) { mut v =>
+            let row = 0u64
+            while row < 32u64 {
+                v.canvas("band${row}", ui.Size { w: sp, h: zp }) { mut c, _ =>
+                    paint_row(mut c, a.frames[a.cur], row, zp, k)
+                }
+                row += 1
+            }
+        }
+        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+            let fx = (ev.x - ev.rect.x) / zp
+            let fy = (ev.y - ev.rect.y) / zp
+            let col = std.f32.floor(fx).to_i64()
+            let rr = std.f32.floor(fy).to_i64()
+            let phase = if ev.kind is .Start { 0u8 } else if ev.kind is .Move { 1u8 } else if ev.kind is .End { 2u8 } else { 3u8 }
+            if phase == 3u8 { .None } else { .Some(.Paint(phase, col, rr)) }
+        })
+    }
+}
+
+priv fn side_col(mut v: ui.View<Msg>, k: Skin, a: App, side_w: f32) {
+    let ttl = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(10.5, ui.FACE_SEMIBOLD) })
+    let hexs = v.style(ui.Style { color: .Some(k.text), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Left) })
+    let tip = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    let swc = if a.color != 0u8 { ui.Color.from_rgb(PAL[a.color.to_u64()], 1.0) } else { k.panel2 }
+    let cur_style = v.style(ui.Style { bg: .Some(swc), radius: 9.0, border_w: 2.0, border: .Some(k.border) })
+    v.col("side", ui.Box { w: .Fixed(side_w), gap: 8.0 }) { mut v =>
+        v.text("pt", "PALETTE", ttl)
+        v.row("cur", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.rect("csw", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: cur_style })
+            v.text("hex", hex_of(a.color), hexs)
+        }
+        v.grid("pal", ui.Box { gap: 6.0 }, [
+            ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0),
+        ]) { mut v =>
+            let i = 0u64
+            while i < 16u64 {
+                let ci = i + 1u64
+                let sw = ui.Color.from_rgb(PAL[ci], 1.0)
+                let sel = a.color.to_u64() == ci
+                let st = v.style(ui.Style {
+                    bg: .Some(sw), hover_bg: .Some(sw), radius: 7.0,
+                    border_w: if sel { 2.0 } else { 1.0 },
+                    border: .Some(if sel { k.text } else { k.border })
+                })
+                v.button_box("p${i}", "", .Fill, .Fixed(30.0), st, .Color(ci.to_u8()))
+                i += 1
+            }
+        }
+        v.space()
+        v.text("tip1", "32 × 32 px", tip)
+        v.text("tip2", "Tool: ${TOOL_NAMES[a.tool.to_u64()]}", tip)
+    }
+}
+
+priv fn timeline(mut v: ui.View<Msg>, k: Skin, a: App) {
+    let bar = v.style(ui.Style {
+        bg: .Some(k.panel), radius: 14.0, border_w: 1.0, border: .Some(k.border), pad: ui.Insets.xy(10.0, 8.0)
+    })
+    let b = v.style(ui.Style {
+        bg: .Some(k.panel2), hover_bg: .Some(k.hover), radius: 9.0, border_w: 1.0, border: .Some(k.border),
+        color: .Some(k.text), font: ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center)
+    })
+    let bon = v.style(ui.Style {
+        bg: .Some(k.accent), radius: 9.0, color: .Some(k.accent_ink),
+        font: ui.Font.aligned(14.0, ui.FACE_BOLD, .Center)
+    })
+    let lbl = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
+    v.row("time", ui.Box { h: .Fixed(56.0), align: .Center, gap: 8.0, style: bar }) { mut v =>
+        v.button_box("play", if a.playing { "⏸" } else { "▶" }, .Fixed(36.0), .Fixed(36.0), if a.playing { bon } else { b }, .PlayToggle)
+        v.text("fl", "FRAMES", lbl)
+        let i = 0u64
+        while i < a.frames.len() {
+            let st = if a.cur == i { bon } else { b }
+            v.button_box("f${i}", "${i + 1}", .Fixed(34.0), .Fixed(34.0), st, .Frame(i))
+            i += 1
+        }
+        if a.frames.len() < 10u64 {
+            v.button_box("addf", "+", .Fixed(34.0), .Fixed(34.0), b, .AddFrame)
+        }
+        v.button_box("delf", "✕", .Fixed(34.0), .Fixed(34.0), b, .DelFrame)
+        v.space()
+        v.text("fps", "12 fps", lbl)
+    }
+}
+
+fn draw(a: App, mut v: ui.View<Msg>) {
+    let w = v.width()
+    let h = v.height()
+    let k = skin()
+    let compact = w < 780.0
+    let pad = if compact { 8.0 } else { 12.0 }
+
+    v.key(ui.KeyIn.Char { ch: 'b' }, ui.Mods {}, .Tool(0))
+    v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods {}, .Tool(1))
+    v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods {}, .Tool(2))
+    v.key(ui.KeyIn.Char { ch: 'i' }, ui.Mods {}, .Tool(3))
+    v.key(ui.KeyIn.Char { ch: 'l' }, ui.Mods {}, .Tool(4))
+    v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods {}, .Tool(5))
+    v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { ctrl: true }, .Undo)
+    v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { cmd: true }, .Undo)
+    v.key(ui.KeyIn.Char { ch: 'y' }, ui.Mods { ctrl: true }, .Redo)
+    v.key(ui.KeyIn.Char { ch: 'y' }, ui.Mods { cmd: true }, .Redo)
+    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { ctrl: true }, .Save)
+    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, .Save)
+    v.key(ui.KeyIn.Space, ui.Mods {}, .PlayToggle)
+
+    let tools_w = 44.0
+    let side_w = if compact { 124.0 } else { 152.0 }
+    let head_h = 34.0
+    let time_h = 56.0
+    let gap = 10.0
+    let cw = w - pad * 2.0 - tools_w - side_w - gap * 2.0
+    let ch = h - pad * 2.0 - head_h - time_h - gap * 2.0
+    let zp = std.f32.clamp(std.f32.floor(std.f32.min(cw, ch) / 32.0), 4.0, 26.0)
+
+    let root = v.style(ui.Style { bg: .Some(k.bg), pad: ui.Insets.all(pad) })
+    v.col("root", ui.Box { h: .Fill, gap, style: root }) { mut v =>
+        header(mut v, k, a)
+        v.row("body", ui.Box { h: .Fill, gap }) { mut v =>
+            tools_col(mut v, k, a)
+            center_pane(mut v, k, a, zp)
+            side_col(mut v, k, a, side_w)
+        }
+        timeline(mut v, k, a)
+    }
+}
+
+fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs } {
+    match msg {
+        .Tool(t) => a.tool = t
+        .Color(i) => a.color = i
+        .Frame(i) => {
+            a.cur = i
+            a.dragging = false
+            a.has_last = false
+        }
+        .AddFrame => a.add_frame()
+        .DelFrame => a.del_frame()
+        .PlayToggle => {
+            a.playing = !a.playing
+            if a.playing { cmds.after(std.time.millis(120), .Tick) }
+        }
+        .Tick => {
+            if a.playing {
+                a.cur = (a.cur + 1u64) % a.frames.len()
+                cmds.after(std.time.millis(120), .Tick)
+            }
+        }
+        .Undo => a.undo_step()
+        .Redo => a.redo_step()
+        .Save => {
+            let ok = save_png(a)
+            a.status = if ok { "Saved sprite.png" } else { "Save failed" }
+        }
+        .Saved(ok) => { a.status = if ok { "Saved sprite.png" } else { "Save failed" } }
+        .Paint(phase, c, r) => {
+            if phase == 0u8 { a.begin(c, r) }
+            else if phase == 1u8 { a.move_to(c, r) }
+            else if phase == 2u8 { a.end_stroke() }
+        }
+        .Noop => ()
+    }
+    move cmds
+}
+
+fn save_png(a: App) -> bool needs { std.sys.Fs } {
+    let bytes = png_bytes(a.frames[a.cur])
+    std.sys.Fs.write_atomic("sprite.png", bytes) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+pub fn start(move a: App) -> u8 needs { ui.WindowHost, std.sys.Fs } {
+    ui.run("PixelForge — pixel art studio", 980.0, 660.0, move a, draw, on)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } { start(App.new()) }
+}

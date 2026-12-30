@@ -1,0 +1,44 @@
+namespace pixel
+
+test "window renders and dispatches paint, undo and frames" {
+    provide { std.sys.Host } {
+        let a = App.new()
+        let scene = ui.Scene.open<Msg>(64, 980.0, 660.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(a, mut shell, ui.OutlineText {}, draw)
+        assert scene.rect_of(ui.key("root")).is_some()
+
+        ui.dispatch_with(mut scene, mut a, .Tool(0), draw, on)
+        ui.dispatch_with(mut scene, mut a, .Color(8), draw, on)
+        ui.dispatch_with(mut scene, mut a, .Paint(0, 10, 10), draw, on)
+        ui.dispatch_with(mut scene, mut a, .Paint(1, 14, 10), draw, on)
+        ui.dispatch_with(mut scene, mut a, .Paint(2, 14, 10), draw, on)
+        assert get_px(a.frames[0], 12, 10) == 8u8
+        ui.dispatch_with(mut scene, mut a, .Undo, draw, on)
+        assert get_px(a.frames[0], 12, 10) == 0u8
+        ui.dispatch_with(mut scene, mut a, .Redo, draw, on)
+        assert get_px(a.frames[0], 12, 10) == 8u8
+        ui.dispatch_with(mut scene, mut a, .AddFrame, draw, on)
+        assert a.frames.len() == 2u64
+        ui.dispatch_with(mut scene, mut a, .Frame(0), draw, on)
+        assert a.cur == 0u64
+        ui.dispatch_with(mut scene, mut a, .Save, draw, on)
+        let _ = scene.step_with(a, mut shell, ui.OutlineText {}, draw)
+    }
+}
+
+test "small window still lays out and animates a tick" {
+    provide { std.sys.Host } {
+        let a = App.new()
+        a.add_frame()
+        a.playing = true
+        let scene = ui.Scene.open<Msg>(64, 620.0, 460.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(a, mut shell, ui.OutlineText {}, draw)
+        assert scene.rect_of(ui.key("root")).is_some()
+        ui.dispatch_with(mut scene, mut a, .Tick, draw, on)
+        assert a.cur == 0u64
+    }
+}

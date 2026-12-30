@@ -1,0 +1,318 @@
+namespace pixel
+
+pub const W: u64 = 32u64
+pub const H: u64 = 32u64
+
+/// 17-entry palette: slot 0 is the transparent pixel, slots 1..16 are the PICO-8 colours.
+pub const PAL: [u32; 17] = [
+    0x000000u32,
+    0x1D2B53u32, 0x7E2553u32, 0x008751u32, 0xAB5236u32,
+    0x5F574Fu32, 0xC2C3C7u32, 0xFFF1E8u32, 0xFF004Du32,
+    0xFFA300u32, 0xFFEC27u32, 0x00E436u32, 0x29ADFFu32,
+    0x83769Cu32, 0xFF77A8u32, 0xFFCCAAu32, 0x291814u32,
+]
+
+pub fn new_frame() -> Vec<u8> {
+    Vec.filled(W * H, 0u8)
+}
+
+pub fn in_bounds(x: i64, y: i64) -> bool {
+    x >= 0 && y >= 0 && x < 32 && y < 32
+}
+
+pub fn set_px(mut px: Vec<u8>, x: i64, y: i64, v: u8) {
+    if !in_bounds(x, y) { return }
+    px[(y * 32 + x).to_u64()] = v
+}
+
+pub fn get_px(px: Vec<u8>, x: i64, y: i64) -> u8 {
+    if !in_bounds(x, y) { return 0u8 }
+    px[(y * 32 + x).to_u64()]
+}
+
+/// Bresenham line into the pixel buffer.
+pub fn draw_line(mut px: Vec<u8>, ax: i64, ay: i64, x1: i64, y1: i64, v: u8) {
+    let x0 = ax
+    let y0 = ay
+    let dx = if x1 > x0 { x1 - x0 } else { x0 - x1 }
+    let sx: i64 = if x0 < x1 { 1 } else { -1 }
+    let dy0 = if y1 > y0 { y1 - y0 } else { y0 - y1 }
+    let dy = -dy0
+    let sy: i64 = if y0 < y1 { 1 } else { -1 }
+    let mut_err = dx + dy
+    loop {
+        set_px(mut px, x0, y0, v)
+        if x0 == x1 && y0 == y1 { break }
+        let e2 = 2 * mut_err
+        if e2 >= dy {
+            mut_err += dy
+            x0 += sx
+        }
+        if e2 <= dx {
+            mut_err += dx
+            y0 += sy
+        }
+    }
+}
+
+pub fn draw_rect(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
+    let x0 = if ax < bx { ax } else { bx }
+    let x1 = if ax < bx { bx } else { ax }
+    let y0 = if ay < by { ay } else { by }
+    let y1 = if ay < by { by } else { ay }
+    let x = x0
+    while x <= x1 {
+        set_px(mut px, x, y0, v)
+        set_px(mut px, x, y1, v)
+        x += 1
+    }
+    let y = y0
+    while y <= y1 {
+        set_px(mut px, x0, y, v)
+        set_px(mut px, x1, y, v)
+        y += 1
+    }
+}
+
+/// 4-connected flood fill starting at `(sx, sy)`.
+pub fn flood_fill(mut px: Vec<u8>, sx: i64, sy: i64, v: u8) {
+    if !in_bounds(sx, sy) { return }
+    let target = get_px(px, sx, sy)
+    if target == v { return }
+    let stack: Vec<(i64, i64)> = []
+    stack.push((sx, sy))
+    while true {
+        let (x, y) = stack.pop() ?? break
+        if !in_bounds(x, y) { continue }
+        if get_px(px, x, y) != target { continue }
+        set_px(mut px, x, y, v)
+        stack.push((x + 1, y))
+        stack.push((x - 1, y))
+        stack.push((x, y + 1))
+        stack.push((x, y - 1))
+    }
+}
+
+/// `#RRGGBB` for a palette slot, or `transparent` for slot 0.
+pub fn hex_of(i: u8) -> str {
+    if i == 0u8 { return "transparent" }
+    let c = PAL[i.to_u64()]
+    let rgb: [u8; 3] = [
+        ((c >> 16) & 0xFF).to_u8(),
+        ((c >> 8) & 0xFF).to_u8(),
+        (c & 0xFF).to_u8(),
+    ]
+    let s = "#"
+    s.push(std.enc.hex_str(rgb))
+    s
+}
+
+priv fn png_chunk(mut out: std.bytes.Bytes, kind: str, data: Vec<u8>) {
+    out.push_u32_be(data.len().to_u32())
+    let crc_buf = std.bytes.Bytes.new()
+    crc_buf.push_str(kind)
+    crc_buf.push_bytes(data)
+    let crc = std.hash.crc32(crc_buf.view_of())
+    out.push_str(kind)
+    out.push_bytes(data)
+    out.push_u32_be(crc)
+}
+
+/// Encodes a 32x32 palette-indexed frame as an RGBA PNG (zlib-compressed IDAT).
+pub fn png_bytes(px: Vec<u8>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    let ihdr = std.bytes.Bytes.new()
+    ihdr.push_u32_be(32u32)
+    ihdr.push_u32_be(32u32)
+    ihdr.push_byte(8u8)
+    ihdr.push_byte(6u8)
+    ihdr.push_byte(0u8)
+    ihdr.push_byte(0u8)
+    ihdr.push_byte(0u8)
+    png_chunk(mut out, "IHDR", ihdr.into_vec())
+    let raw: Vec<u8> = []
+    let y: u64 = 0
+    while y < 32u64 {
+        raw.push(0u8)
+        let x: u64 = 0
+        while x < 32u64 {
+            let i = px[y * 32u64 + x]
+            if i == 0u8 {
+                raw.push(0u8)
+                raw.push(0u8)
+                raw.push(0u8)
+                raw.push(0u8)
+            } else {
+                let c = PAL[i.to_u64()]
+                raw.push(((c >> 16) & 0xFF).to_u8())
+                raw.push(((c >> 8) & 0xFF).to_u8())
+                raw.push((c & 0xFF).to_u8())
+                raw.push(255u8)
+            }
+            x += 1
+        }
+        y += 1
+    }
+    let z = std.compress.deflate.deflate_zlib(raw)
+    png_chunk(mut out, "IDAT", z)
+    let empty: Vec<u8> = []
+    png_chunk(mut out, "IEND", empty)
+    out.into_vec()
+}
+
+/// The sprite: frames of palette-indexed pixels plus tools, history and timeline state.
+pub struct App {
+    pub frames: Vec<Vec<u8>> = []
+    pub cur: u64 = 0
+    pub color: u8 = 8
+    pub tool: u8 = 0
+    pub undo: Vec<Vec<u8>> = []
+    pub redo: Vec<Vec<u8>> = []
+    pub snap: Vec<u8> = []
+    pub dragging: bool = false
+    pub has_last: bool = false
+    pub lc: i64 = 0
+    pub lr: i64 = 0
+    pub sc: i64 = 0
+    pub sr: i64 = 0
+    pub playing: bool = false
+    pub status: str = ""
+}
+
+pub const TOOL_NAMES: [str; 6] = ["Pencil", "Eraser", "Fill", "Picker", "Line", "Rect"]
+pub const TOOL_GLYPHS: [str; 6] = ["✎", "⌫", "▣", "◉", "/", "▭"]
+
+pub fn App.new() -> App {
+    let fs: Vec<Vec<u8>> = []
+    fs.push(new_frame())
+    App {
+        frames: fs
+        cur: 0u64
+        color: 8u8
+        tool: 0u8
+        undo: Vec.new<Vec<u8>>()
+        redo: Vec.new<Vec<u8>>()
+        snap: Vec.new<u8>()
+        dragging: false
+        has_last: false
+        lc: 0
+        lr: 0
+        sc: 0
+        sr: 0
+        playing: false
+        status: ""
+    }
+}
+
+/// Owned copy of frame `i` (indexing yields a view; get_cloned keeps a value).
+pub fn get_frame(a: App, i: u64) -> Vec<u8> {
+    a.frames.get_cloned(i) ?? Vec.new<u8>()
+}
+
+/// Pointer pressed on canvas cell `(c, r)`.
+pub fn App.begin(mut a: App, c: i64, r: i64) {
+    a.status = ""
+    let t = a.tool
+    if t == 3u8 {
+        let v = get_px(a.frames[a.cur], c, r)
+        if v != 0u8 { a.color = v }
+        return
+    }
+    let before = get_frame(a, a.cur)
+    a.snap = before.clone()
+    a.sc = c
+    a.sr = r
+    a.lc = c
+    a.lr = r
+    a.has_last = true
+    if t == 4u8 || t == 5u8 {
+        a.dragging = true
+        let f = get_frame(a, a.cur)
+        if t == 4u8 { draw_line(mut f, c, r, c, r, a.color) }
+        else { draw_rect(mut f, c, r, c, r, a.color) }
+        a.frames[a.cur] = f
+        return
+    }
+    a.undo.push(before)
+    a.redo.clear()
+    if t == 2u8 {
+        let f = get_frame(a, a.cur)
+        flood_fill(mut f, c, r, a.color)
+        a.frames[a.cur] = f
+        a.dragging = false
+        a.has_last = false
+        return
+    }
+    a.dragging = true
+    let v = if t == 1u8 { 0u8 } else { a.color }
+    let f = get_frame(a, a.cur)
+    set_px(mut f, c, r, v)
+    a.frames[a.cur] = f
+}
+
+/// Pointer dragged to canvas cell `(c, r)`.
+pub fn App.move_to(mut a: App, c: i64, r: i64) {
+    if !a.dragging || !a.has_last { return }
+    let t = a.tool
+    if t == 0u8 || t == 1u8 {
+        let v = if t == 1u8 { 0u8 } else { a.color }
+        let f = get_frame(a, a.cur)
+        draw_line(mut f, a.lc, a.lr, c, r, v)
+        a.frames[a.cur] = f
+    } else if t == 4u8 {
+        let f = a.snap.clone()
+        draw_line(mut f, a.sc, a.sr, c, r, a.color)
+        a.frames[a.cur] = f
+    } else if t == 5u8 {
+        let f = a.snap.clone()
+        draw_rect(mut f, a.sc, a.sr, c, r, a.color)
+        a.frames[a.cur] = f
+    }
+    a.lc = c
+    a.lr = r
+}
+
+/// Pointer released.
+pub fn App.end_stroke(mut a: App) {
+    if !a.dragging { return }
+    let t = a.tool
+    if t == 4u8 || t == 5u8 {
+        let before = a.snap.clone()
+        a.undo.push(before)
+        a.redo.clear()
+    }
+    a.dragging = false
+    a.has_last = false
+}
+
+pub fn App.undo_step(mut a: App) {
+    if a.undo.len() == 0u64 { return }
+    let cur = get_frame(a, a.cur)
+    a.redo.push(cur)
+    let prev = try { a.undo.pop()? } catch { NotFound {} => return }
+    a.frames[a.cur] = prev
+}
+
+pub fn App.redo_step(mut a: App) {
+    if a.redo.len() == 0u64 { return }
+    let cur = get_frame(a, a.cur)
+    a.undo.push(cur)
+    let next = try { a.redo.pop()? } catch { NotFound {} => return }
+    a.frames[a.cur] = next
+}
+
+pub fn App.add_frame(mut a: App) {
+    if a.frames.len() >= 10u64 { return }
+    let copy = get_frame(a, a.cur)
+    a.frames.push(copy)
+    a.cur = a.frames.len() - 1u64
+    a.status = ""
+}
+
+pub fn App.del_frame(mut a: App) {
+    if a.frames.len() <= 1u64 { return }
+    let _gone = try { a.frames.remove(a.cur)? } catch { NotFound {} => return }
+    if a.cur >= a.frames.len() { a.cur = a.frames.len() - 1u64 }
+    a.status = ""
+}
