@@ -42,3 +42,15 @@ test "small window still lays out and animates a tick" {
         assert a.cur == 0u64
     }
 }
+
+test "swap, hover and help go through on_core" {
+    let a = App.new()
+    let c0 = a.color
+    let _ = on_core(mut a, .Swap, ui.Cmds.new<Msg>())
+    assert a.color == 1u8
+    assert a.bg == c0
+    let _ = on_core(mut a, .Hover(5, 7), ui.Cmds.new<Msg>())
+    assert a.hc == 5i64 && a.hr == 7i64
+    let _ = on_core(mut a, .Help(true), ui.Cmds.new<Msg>())
+    assert a.help
+}

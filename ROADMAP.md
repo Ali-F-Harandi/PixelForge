@@ -19,19 +19,21 @@ Legend: `[x]` done · `[ ]` planned
 - [x] Single exe: Win32 + Direct3D 12 + DirectWrite, icon, GUI subsystem, static CRT
 - [x] GitHub Actions `windows-build`: test, build, upload `PixelForge.exe` on every push
 
-## Stage 1 — Pixel UI/UX (Aseprite look)
+## Stage 1 — Pixel UI/UX (Aseprite look) — done
 
 Goal: the application itself looks like a pixel-art tool, not a generic app.
 
-- [ ] Flat panels: 0-radius corners, 1-px borders, no drop shadows; Aseprite-style dark greys
+- [x] Flat panels: 0-radius corners, 1-px borders, no drop shadows; Aseprite-style dark greys
   (`#1e1e28` / `#2a2a36` / accent `#ff6b4a`)
-- [ ] Pixel typography: small monospaced labels, tight line heights, tabular numerals in the status bar
-- [ ] Left tool rail: pixel-drawn tool icons (8×8 / 12×12 bitmaps) with active-state frame; tooltip line
-  showing the tool name and its shortcut
-- [ ] FG/BG colour swatches under the tool rail (click to swap, `X` key) like Aseprite's colour bar
-- [ ] Bottom status bar: cursor `x, y` cell, sprite size, zoom, frame `n/total`, fps
-- [ ] Canvas cursor: highlighted cell under the pointer; pixel grid overlay when zoom ≥ 8
-- [ ] Shortcut cheat-sheet overlay (`F1` or `?`)
+- [x] Pixel typography: small monospaced labels, tight line heights, tabular numerals in the status bar
+- [x] Left tool rail: 8×8 pixel-art tool icons drawn as canvas bitmaps, accent active state, tool name in the status bar
+- [x] FG/BG colour swatches under the tool rail (click BG or press `X` to swap)
+- [x] Bottom status bar: cursor `x, y` cell, sprite size, zoom, frame `n/total`, fps, tool
+- [x] Canvas cursor: highlighted cell under the pointer; pixel grid overlay when zoom ≥ 8
+- [x] Shortcut cheat-sheet panel (`F1`, `?`, Esc to close)
+- [x] WebAssembly build (`pixel.web` + `ui.web`) deployed to GitHub Pages by CI
+  - known web quirks (to fix): browser text clips by ~1 character; the tool-rail canvas icons do not paint in the web host
+- [x] CI publishes `PixelForge.exe` to GitHub Releases (`nightly` on main, tag name on `v*` tags)
 - Done when: screenshots show the pixel-style UI, all tests pass, CI artifact builds.
 
 ## Stage 2 — Document model: layers × frames

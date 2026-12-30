@@ -1,6 +1,6 @@
 namespace pixel
 
-@derive(Copy, Eq) enum Msg {
+@derive(Copy, Eq) pub enum Msg {
     Tool(u8)
     Color(u8)
     Frame(u64)
@@ -13,6 +13,9 @@ namespace pixel
     Save
     Saved(bool)
     Paint(u8, i64, i64)
+    Hover(i64, i64)
+    Swap
+    Help(bool)
     Noop
 }
 
@@ -28,26 +31,29 @@ struct Skin {
     check_a: ui.Color
     check_b: ui.Color
     hover: ui.Color
+    grid: ui.Color
 }
 
 fn skin() -> Skin {
     Skin {
         bg: ui.Color.from_rgb(0x14141Cu32, 1.0)
-        panel: ui.Color.from_rgb(0x1E1E2Au32, 1.0)
-        panel2: ui.Color.from_rgb(0x282836u32, 1.0)
-        border: ui.Color.from_rgb(0x363648u32, 1.0)
-        text: ui.Color.from_rgb(0xEDEDF6u32, 1.0)
-        muted: ui.Color.from_rgb(0x8C8CA8u32, 1.0)
+        panel: ui.Color.from_rgb(0x1C1C28u32, 1.0)
+        panel2: ui.Color.from_rgb(0x262636u32, 1.0)
+        border: ui.Color.from_rgb(0x3A3A52u32, 1.0)
+        text: ui.Color.from_rgb(0xE9E9F4u32, 1.0)
+        muted: ui.Color.from_rgb(0x8A8AA6u32, 1.0)
         accent: ui.Color.from_rgb(0xFF6B4Au32, 1.0)
         accent_ink: ui.Color.from_rgb(0x1C0D08u32, 1.0)
-        check_a: ui.Color.from_rgb(0x20202Cu32, 1.0)
-        check_b: ui.Color.from_rgb(0x2A2A3Au32, 1.0)
-        hover: ui.Color.from_rgb(0x31314Au32, 1.0)
+        check_a: ui.Color.from_rgb(0x1A1A24u32, 1.0)
+        check_b: ui.Color.from_rgb(0x232332u32, 1.0)
+        hover: ui.Color.from_rgb(0x33334Au32, 1.0)
+        grid: ui.Color.from_rgb(0xFFFFFFu32, 0.05)
     }
 }
 
-/// Paints one sprite row into a canvas band (one quad per pixel, checker under transparency).
-priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, row: u64, z: f32, k: Skin) {
+/// Paints one sprite row into a canvas band: one quad per pixel, checker under transparency,
+/// a 1-pt grid when zoomed far in, and an accent outline around the hovered cell.
+priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, row: u64, z: f32, k: Skin, hc: i64, hr: i64) {
     let col: u64 = 0
     while col < 32u64 {
         let i = px[row * 32u64 + col]
@@ -62,96 +68,216 @@ priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, row: u64, z: f32, k: Skin) 
         c.tri_solid(ui.canvas.Pt.new(x0, 0.0), ui.canvas.Pt.new(x1, z), ui.canvas.Pt.new(x0, z), ink, 0u32)
         col += 1
     }
+    if z >= 8.0 {
+        let gs = ui.canvas.StrokeStyle.plain(k.grid)
+        let xb = 0.0
+        let total = 32.0 * z
+        while xb <= total + 0.01 {
+            c.line(ui.canvas.Pt.new(xb, 0.0), ui.canvas.Pt.new(xb, z), gs)
+            xb += z
+        }
+        c.line(ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(total, 0.0), gs)
+        c.line(ui.canvas.Pt.new(0.0, z), ui.canvas.Pt.new(total, z), gs)
+    }
+    if hc >= 0i64 && hr == row.to_i64() && hc < 32i64 {
+        let hs = ui.canvas.StrokeStyle { width: 1.5, ink: k.accent }
+        let x0 = hc.to_f32() * z
+        let y0 = 1.0
+        let x1 = x0 + z
+        let y1 = z - 1.0
+        c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y0), hs)
+        c.line(ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x1, y1), hs)
+        c.line(ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), hs)
+        c.line(ui.canvas.Pt.new(x0, y1), ui.canvas.Pt.new(x0, y0), hs)
+    }
+}
+
+/// 8x8 pixel-art tool icons, row-major, '#' = ink.
+pub const ICONS: [str; 48] = [
+    ".......#",
+    "......##",
+    ".....##.",
+    "....###.",
+    "...###..",
+    "..###...",
+    ".###....",
+    "###.....",
+    "........",
+    "...####.",
+    "..#####.",
+    ".#####..",
+    "######..",
+    "#####...",
+    "####....",
+    "........",
+    "...#....",
+    "..###...",
+    ".#####..",
+    "#######.",
+    "#######.",
+    ".#####..",
+    "..###...",
+    "...#....",
+    "..###...",
+    ".#...#..",
+    "#..#..#.",
+    "#.###..#",
+    "#.###..#",
+    "#..#..#.",
+    ".#...#..",
+    "..###...",
+    ".......#",
+    "......##",
+    ".....##.",
+    "....##..",
+    "...##...",
+    "..##....",
+    ".##.....",
+    "##......",
+    "########",
+    "#......#",
+    "#......#",
+    "#......#",
+    "#......#",
+    "#......#",
+    "#......#",
+    "########",
+]
+
+/// Paints a tool button: flat background quad plus the 16x16 icon centred on it.
+priv fn paint_tool_btn(mut c: ui.canvas.Ctx, t: u64, bg: ui.Color, ink: ui.Color) {
+    c.tri_solid(ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(42.0, 0.0), ui.canvas.Pt.new(42.0, 36.0), bg, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(42.0, 36.0), ui.canvas.Pt.new(0.0, 36.0), bg, 0u32)
+    paint_icon(mut c, t, 13.0, 10.0, 16.0, ink)
+}
+
+priv fn paint_icon(mut c: ui.canvas.Ctx, t: u64, ox: f32, oy: f32, sz: f32, ink: ui.Color) {
+    let cell = sz / 8.0
+    let r = 0u64
+    while r < 8u64 {
+        let row = ICONS[t * 8u64 + r]
+        let ci = 0u64
+        while ci < 8u64 {
+            if row.byte(ci) == '#' {
+                let x0 = ox + ci.to_f32() * cell
+                let y0 = oy + r.to_f32() * cell
+                let x1 = x0 + cell
+                let y1 = y0 + cell
+                c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x1, y1), ink, 0u32)
+                c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), ink, 0u32)
+            }
+            ci += 1
+        }
+        r += 1
+    }
 }
 
 priv fn header(mut v: ui.View<Msg>, k: Skin, a: App) {
-    let brand = v.style(ui.Style { bg: .Some(k.accent), radius: 8.0 })
-    let btxt = v.style(ui.Style { color: .Some(k.accent_ink), font: ui.Font.aligned(12.0, ui.FACE_BOLD, .Center) })
-    let name = v.style(ui.Style { color: .Some(k.text), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
-    let sub = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    let brand = v.style(ui.Style { bg: .Some(k.accent) })
+    let btxt = v.style(ui.Style { color: .Some(k.accent_ink), font: ui.Font.aligned(12.0, ui.FACE_MONO, .Center) })
+    let name = v.style(ui.Style { color: .Some(k.text), font: ui.Font.sized(15.0, ui.FACE_MONO) })
+    let sub = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(9.5, ui.FACE_MONO) })
     let bst = v.style(ui.Style {
-        bg: .Some(k.panel), hover_bg: .Some(k.hover), radius: 9.0, border_w: 1.0, border: .Some(k.border),
-        color: .Some(k.text), font: ui.Font.aligned(16.0, ui.FACE_MEDIUM, .Center)
+        bg: .Some(k.panel2), hover_bg: .Some(k.hover), border_w: 1.0, border: .Some(k.border),
+        color: .Some(k.text), font: ui.Font.aligned(11.0, ui.FACE_MONO, .Center)
     })
     let save_st = v.style(ui.Style {
-        bg: .Some(k.accent), radius: 9.0, color: .Some(k.accent_ink),
-        font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
+        bg: .Some(k.accent), border_w: 1.0, border: .Some(k.accent), color: .Some(k.accent_ink),
+        font: ui.Font.aligned(11.0, ui.FACE_MONO, .Center)
     })
-    let stat = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Right) })
-    v.row("head", ui.Box { align: .Center, gap: 8.0, h: .Fixed(34.0) }) { mut v =>
-        v.col("brand", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), style: brand, align: .Center, justify: .Center }) { mut v =>
+    let stat = v.style(ui.Style { color: .Some(k.accent), font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right) })
+    v.row("head", ui.Box { align: .Center, gap: 8.0, h: .Fixed(28.0) }) { mut v =>
+        v.col("brand", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), style: brand, align: .Center, justify: .Center }) { mut v =>
             v.text("m", "PF", btxt)
         }
         v.col("ttl", ui.Box { gap: 0.0 }) { mut v =>
-            v.text("n", "PixelForge", name)
-            v.text("s", "pixel art studio", sub)
+            v.text("n", "PIXELFORGE", name)
+            v.text("s", "PIXEL ART STUDIO", sub)
         }
         v.space()
         if a.status != "" {
             v.text("st", a.status, stat)
         }
-        v.button_box("undo", "↶", .Fixed(34.0), .Fixed(30.0), bst, .Undo)
-        v.button_box("redo", "↷", .Fixed(34.0), .Fixed(30.0), bst, .Redo)
-        v.button_box("save", "Save PNG", .Fixed(88.0), .Fixed(30.0), save_st, .Save)
+        v.button_box("helpb", "?", .Fixed(26.0), .Fixed(24.0), bst, .Help(true))
+        v.button_box("undo", "UNDO", .Fixed(48.0), .Fixed(24.0), bst, .Undo)
+        v.button_box("redo", "REDO", .Fixed(48.0), .Fixed(24.0), bst, .Redo)
+        v.button_box("save", "SAVE PNG", .Fixed(80.0), .Fixed(24.0), save_st, .Save)
     }
 }
 
 priv fn tools_col(mut v: ui.View<Msg>, k: Skin, a: App) {
-    let off = v.style(ui.Style {
-        bg: .Some(k.panel), hover_bg: .Some(k.hover), radius: 10.0, border_w: 1.0, border: .Some(k.border),
-        color: .Some(k.text), font: ui.Font.aligned(17.0, ui.FACE_MEDIUM, .Center)
-    })
-    let on = v.style(ui.Style {
-        bg: .Some(k.accent), radius: 10.0, color: .Some(k.accent_ink),
-        font: ui.Font.aligned(17.0, ui.FACE_BOLD, .Center)
-    })
-    v.col("tools", ui.Box { w: .Fixed(44.0), gap: 6.0 }) { mut v =>
+    let cap = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.aligned(9.0, ui.FACE_MONO, .Center) })
+    let fgc = if a.color != 0u8 { ui.Color.from_rgb(PAL[a.color.to_u64()], 1.0) } else { k.panel2 }
+    let bgc = if a.bg != 0u8 { ui.Color.from_rgb(PAL[a.bg.to_u64()], 1.0) } else { k.panel2 }
+    let fg_st = v.style(ui.Style { bg: .Some(fgc), border_w: 2.0, border: .Some(k.text) })
+    let bg_st = v.style(ui.Style { bg: .Some(bgc), border_w: 1.0, border: .Some(k.border) })
+    v.col("tools", ui.Box { w: .Fixed(44.0), gap: 4.0 }) { mut v =>
         let i = 0u64
         while i < 6u64 {
-            let st = if a.tool == i.to_u8() { on } else { off }
-            v.button_box("t${i}", TOOL_GLYPHS[i], .Fixed(44.0), .Fixed(40.0), st, .Tool(i.to_u8()))
+            let active = a.tool == i.to_u8()
+            let bgi = if active { k.accent } else { k.panel }
+            let ink = if active { k.accent_ink } else { k.text }
+            v.canvas("t${i}", ui.Size { w: 42.0, h: 36.0 }) { mut c, _ =>
+                paint_tool_btn(mut c, i, bgi, ink)
+            }
+            v.on_click(.Tool(i.to_u8()))
             i += 1
         }
+        v.space()
+        v.text("fgc", "FG", cap)
+        v.button_box("fgsw", "", .Fixed(40.0), .Fixed(18.0), fg_st, .Noop)
+        v.text("bgc", "BG", cap)
+        v.button_box("bgsw", "", .Fixed(40.0), .Fixed(18.0), bg_st, .Swap)
+        v.text("xc", "X=SWAP", cap)
     }
 }
 
 priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, zp: f32) {
-    let pane = v.style(ui.Style { bg: .Some(k.panel), radius: 16.0, border_w: 1.0, border: .Some(k.border) })
+    let pane = v.style(ui.Style { bg: .Some(k.panel), border_w: 1.0, border: .Some(k.border) })
     let sp = 32.0 * zp
     v.col("center", ui.Box { h: .Fill, w: .Fill, style: pane, align: .Center, justify: .Center }) { mut v =>
         v.col("sprite", ui.Box { w: .Fixed(sp), h: .Fixed(sp), gap: 0.0 }) { mut v =>
             let row = 0u64
             while row < 32u64 {
                 v.canvas("band${row}", ui.Size { w: sp, h: zp }) { mut c, _ =>
-                    paint_row(mut c, a.frames[a.cur], row, zp, k)
+                    paint_row(mut c, a.frames[a.cur], row, zp, k, a.hc, a.hr)
                 }
                 row += 1
             }
         }
         v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
-            let fx = (ev.x - ev.rect.x) / zp
-            let fy = (ev.y - ev.rect.y) / zp
-            let col = std.f32.floor(fx).to_i64()
-            let rr = std.f32.floor(fy).to_i64()
+            let col = std.f32.floor((ev.x - ev.rect.x) / zp).to_i64()
+            let rr = std.f32.floor((ev.y - ev.rect.y) / zp).to_i64()
             let phase = if ev.kind is .Start { 0u8 } else if ev.kind is .Move { 1u8 } else if ev.kind is .End { 2u8 } else { 3u8 }
             if phase == 3u8 { .None } else { .Some(.Paint(phase, col, rr)) }
+        })
+        v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
+            match ev.kind {
+                .Move => {
+                    let col = std.f32.floor((ev.x - ev.rect.x) / zp).to_i64()
+                    let rr = std.f32.floor((ev.y - ev.rect.y) / zp).to_i64()
+                    if in_bounds(col, rr) { .Send(.Hover(col, rr)) } else { .Send(.Hover(-1, -1)) }
+                }
+                .Leave => .Send(.Hover(-1, -1)),
+                _ => .Pass
+            }
         })
     }
 }
 
 priv fn side_col(mut v: ui.View<Msg>, k: Skin, a: App, side_w: f32) {
-    let ttl = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(10.5, ui.FACE_SEMIBOLD) })
-    let hexs = v.style(ui.Style { color: .Some(k.text), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Left) })
-    let tip = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    let ttl = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(10.0, ui.FACE_MONO) })
+    let hexs = v.style(ui.Style { color: .Some(k.text), font: ui.Font.aligned(11.0, ui.FACE_MONO, .Left) })
+    let tip = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(10.0, ui.FACE_MONO) })
     let swc = if a.color != 0u8 { ui.Color.from_rgb(PAL[a.color.to_u64()], 1.0) } else { k.panel2 }
-    let cur_style = v.style(ui.Style { bg: .Some(swc), radius: 9.0, border_w: 2.0, border: .Some(k.border) })
-    v.col("side", ui.Box { w: .Fixed(side_w), gap: 8.0 }) { mut v =>
+    let cur_style = v.style(ui.Style { bg: .Some(swc), border_w: 1.0, border: .Some(k.text) })
+    v.col("side", ui.Box { w: .Fixed(side_w), gap: 6.0 }) { mut v =>
         v.text("pt", "PALETTE", ttl)
-        v.row("cur", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            v.rect("csw", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: cur_style })
+        v.row("cur", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+            v.rect("csw", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), style: cur_style })
             v.text("hex", hex_of(a.color), hexs)
         }
-        v.grid("pal", ui.Box { gap: 6.0 }, [
+        v.grid("pal", ui.Box { gap: 4.0 }, [
             ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0),
         ]) { mut v =>
             let i = 0u64
@@ -160,57 +286,94 @@ priv fn side_col(mut v: ui.View<Msg>, k: Skin, a: App, side_w: f32) {
                 let sw = ui.Color.from_rgb(PAL[ci], 1.0)
                 let sel = a.color.to_u64() == ci
                 let st = v.style(ui.Style {
-                    bg: .Some(sw), hover_bg: .Some(sw), radius: 7.0,
+                    bg: .Some(sw), hover_bg: .Some(sw),
                     border_w: if sel { 2.0 } else { 1.0 },
                     border: .Some(if sel { k.text } else { k.border })
                 })
-                v.button_box("p${i}", "", .Fill, .Fixed(30.0), st, .Color(ci.to_u8()))
+                v.button_box("p${i}", "", .Fill, .Fixed(26.0), st, .Color(ci.to_u8()))
                 i += 1
             }
         }
         v.space()
-        v.text("tip1", "32 × 32 px", tip)
-        v.text("tip2", "Tool: ${TOOL_NAMES[a.tool.to_u64()]}", tip)
+        v.text("tip1", "32 × 32 PX", tip)
+        v.text("tip2", "${TOOL_NAMES[a.tool.to_u64()]}", tip)
+        v.text("tip3", "DRAG ON CANVAS", tip)
     }
 }
 
 priv fn timeline(mut v: ui.View<Msg>, k: Skin, a: App) {
-    let bar = v.style(ui.Style {
-        bg: .Some(k.panel), radius: 14.0, border_w: 1.0, border: .Some(k.border), pad: ui.Insets.xy(10.0, 8.0)
-    })
+    let bar = v.style(ui.Style { bg: .Some(k.panel), border_w: 1.0, border: .Some(k.border), pad: ui.Insets.xy(8.0, 6.0) })
     let b = v.style(ui.Style {
-        bg: .Some(k.panel2), hover_bg: .Some(k.hover), radius: 9.0, border_w: 1.0, border: .Some(k.border),
-        color: .Some(k.text), font: ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center)
+        bg: .Some(k.panel2), hover_bg: .Some(k.hover), border_w: 1.0, border: .Some(k.border),
+        color: .Some(k.text), font: ui.Font.aligned(12.0, ui.FACE_MONO, .Center)
     })
     let bon = v.style(ui.Style {
-        bg: .Some(k.accent), radius: 9.0, color: .Some(k.accent_ink),
-        font: ui.Font.aligned(14.0, ui.FACE_BOLD, .Center)
+        bg: .Some(k.accent), border_w: 1.0, border: .Some(k.accent), color: .Some(k.accent_ink),
+        font: ui.Font.aligned(12.0, ui.FACE_MONO, .Center)
     })
-    let lbl = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
-    v.row("time", ui.Box { h: .Fixed(56.0), align: .Center, gap: 8.0, style: bar }) { mut v =>
-        v.button_box("play", if a.playing { "⏸" } else { "▶" }, .Fixed(36.0), .Fixed(36.0), if a.playing { bon } else { b }, .PlayToggle)
+    let lbl = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(10.0, ui.FACE_MONO) })
+    v.row("time", ui.Box { h: .Fixed(46.0), align: .Center, gap: 6.0, style: bar }) { mut v =>
+        v.button_box("play", if a.playing { "II" } else { ">" }, .Fixed(32.0), .Fixed(32.0), if a.playing { bon } else { b }, .PlayToggle)
         v.text("fl", "FRAMES", lbl)
         let i = 0u64
         while i < a.frames.len() {
             let st = if a.cur == i { bon } else { b }
-            v.button_box("f${i}", "${i + 1}", .Fixed(34.0), .Fixed(34.0), st, .Frame(i))
+            v.button_box("f${i}", "${i + 1}", .Fixed(30.0), .Fixed(30.0), st, .Frame(i))
             i += 1
         }
         if a.frames.len() < 10u64 {
-            v.button_box("addf", "+", .Fixed(34.0), .Fixed(34.0), b, .AddFrame)
+            v.button_box("addf", "+", .Fixed(30.0), .Fixed(30.0), b, .AddFrame)
         }
-        v.button_box("delf", "✕", .Fixed(34.0), .Fixed(34.0), b, .DelFrame)
+        v.button_box("delf", "x", .Fixed(30.0), .Fixed(30.0), b, .DelFrame)
         v.space()
-        v.text("fps", "12 fps", lbl)
+        v.text("fps", "12 FPS", lbl)
     }
 }
 
-fn draw(a: App, mut v: ui.View<Msg>) {
+priv fn status_bar(mut v: ui.View<Msg>, k: Skin, a: App, zp: f32) {
+    let st = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(10.0, ui.FACE_MONO) })
+    let hxt = if a.hc >= 0i64 { std.text.show(a.hc) } else { "-" }
+    let hyt = if a.hr >= 0i64 { std.text.show(a.hr) } else { "-" }
+    let line: str = "X "
+    line.push(hxt)
+    line.push("  Y ")
+    line.push(hyt)
+    line.push("   |   32×32   |   ZOOM ")
+    line.push(std.text.show(zp.to_i64()))
+    line.push("×   |   FRAME ")
+    line.push(std.text.show(a.cur + 1u64))
+    line.push("/")
+    line.push(std.text.show(a.frames.len()))
+    line.push("   |   12 FPS   |   ")
+    line.push(TOOL_NAMES[a.tool.to_u64()])
+    v.row("status", ui.Box { h: .Fixed(16.0), align: .Center }) { mut v =>
+        v.text("stxt", line, st)
+    }
+}
+
+priv fn help_panel(mut v: ui.View<Msg>, k: Skin) {
+    let pane = v.style(ui.Style { bg: .Some(k.panel), border_w: 1.0, border: .Some(k.border), pad: ui.Insets.all(18.0) })
+    let h1 = v.style(ui.Style { color: .Some(k.accent), font: ui.Font.sized(13.0, ui.FACE_MONO) })
+    let tx = v.style(ui.Style { color: .Some(k.text), font: ui.Font.sized(12.0, ui.FACE_MONO) })
+    let mu = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(11.0, ui.FACE_MONO) })
+    v.col("help", ui.Box { h: .Fill, w: .Fill, style: pane, gap: 8.0 }) { mut v =>
+        v.text("h1", "KEYBOARD SHORTCUTS", h1)
+        v.text("l1", "B  PENCIL      E  ERASER      G  FILL      I  PICKER", tx)
+        v.text("l2", "L  LINE        R  RECT        X  SWAP FG / BG", tx)
+        v.text("l3", "CTRL+Z  UNDO   CTRL+Y  REDO   SPACE  PLAY / PAUSE", tx)
+        v.text("l4", "CTRL+S  SAVE PNG    F1 / ?  HELP    ESC  CLOSE", tx)
+        v.text("l5", "PALETTE: 16 COLOURS + TRANSPARENT    CANVAS: 32×32    UP TO 10 FRAMES", mu)
+        v.space()
+        v.text("l6", "PRESS F1 OR ESC TO CLOSE", mu)
+    }
+}
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
     let w = v.width()
     let h = v.height()
     let k = skin()
     let compact = w < 780.0
-    let pad = if compact { 8.0 } else { 12.0 }
+    let pad = if compact { 8.0 } else { 10.0 }
 
     v.key(ui.KeyIn.Char { ch: 'b' }, ui.Mods {}, .Tool(0))
     v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods {}, .Tool(1))
@@ -218,36 +381,46 @@ fn draw(a: App, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: 'i' }, ui.Mods {}, .Tool(3))
     v.key(ui.KeyIn.Char { ch: 'l' }, ui.Mods {}, .Tool(4))
     v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods {}, .Tool(5))
+    v.key(ui.KeyIn.Char { ch: 'x' }, ui.Mods {}, .Swap)
     v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { ctrl: true }, .Undo)
     v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { cmd: true }, .Undo)
     v.key(ui.KeyIn.Char { ch: 'y' }, ui.Mods { ctrl: true }, .Redo)
     v.key(ui.KeyIn.Char { ch: 'y' }, ui.Mods { cmd: true }, .Redo)
     v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { ctrl: true }, .Save)
     v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, .Save)
+    v.key(ui.KeyIn.Char { ch: '?' }, ui.Mods {}, .Help(true))
+    v.key(ui.KeyIn.F { n: 1u8 }, ui.Mods {}, .Help(true))
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .Help(false))
     v.key(ui.KeyIn.Space, ui.Mods {}, .PlayToggle)
 
     let tools_w = 44.0
-    let side_w = if compact { 124.0 } else { 152.0 }
-    let head_h = 34.0
-    let time_h = 56.0
-    let gap = 10.0
+    let side_w = if compact { 118.0 } else { 148.0 }
+    let head_h = 28.0
+    let time_h = 46.0
+    let status_h = 16.0
+    let gap = 8.0
     let cw = w - pad * 2.0 - tools_w - side_w - gap * 2.0
-    let ch = h - pad * 2.0 - head_h - time_h - gap * 2.0
-    let zp = std.f32.clamp(std.f32.floor(std.f32.min(cw, ch) / 32.0), 4.0, 26.0)
+    let ch = h - pad * 2.0 - head_h - time_h - status_h - gap * 3.0
+    let zp = std.f32.clamp(std.f32.floor(std.f32.min(cw, ch) / 32.0), 4.0, 24.0)
 
     let root = v.style(ui.Style { bg: .Some(k.bg), pad: ui.Insets.all(pad) })
     v.col("root", ui.Box { h: .Fill, gap, style: root }) { mut v =>
         header(mut v, k, a)
-        v.row("body", ui.Box { h: .Fill, gap }) { mut v =>
-            tools_col(mut v, k, a)
-            center_pane(mut v, k, a, zp)
-            side_col(mut v, k, a, side_w)
+        if a.help {
+            help_panel(mut v, k)
+        } else {
+            v.row("body", ui.Box { h: .Fill, gap }) { mut v =>
+                tools_col(mut v, k, a)
+                center_pane(mut v, k, a, zp)
+                side_col(mut v, k, a, side_w)
+            }
         }
         timeline(mut v, k, a)
+        status_bar(mut v, k, a, zp)
     }
 }
 
-fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs } {
+pub fn on_core(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .Tool(t) => a.tool = t
         .Color(i) => a.color = i
@@ -270,19 +443,46 @@ fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs 
         }
         .Undo => a.undo_step()
         .Redo => a.redo_step()
-        .Save => {
-            let ok = save_png(a)
-            a.status = if ok { "Saved sprite.png" } else { "Save failed" }
-        }
-        .Saved(ok) => { a.status = if ok { "Saved sprite.png" } else { "Save failed" } }
+        .Save => ()
+        .Saved(ok) => { a.status = if ok { "SAVED sprite.png" } else { "SAVE FAILED" } }
         .Paint(phase, c, r) => {
             if phase == 0u8 { a.begin(c, r) }
             else if phase == 1u8 { a.move_to(c, r) }
             else if phase == 2u8 { a.end_stroke() }
         }
+        .Hover(c, r) => {
+            if a.hc != c || a.hr != r {
+                a.hc = c
+                a.hr = r
+            }
+        }
+        .Swap => a.swap_colors()
+        .Help(on) => a.help = on
         .Noop => ()
     }
     move cmds
+}
+
+pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs } {
+    match msg {
+        .Save => {
+            let ok = save_png(a)
+            a.status = if ok { "SAVED sprite.png" } else { "SAVE FAILED" }
+            move cmds
+        }
+        _ => on_core(mut a, msg, cmds)
+    }
+}
+
+/// Handler for the browser (wasm) build: no filesystem.
+pub fn on_web(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Save => {
+            a.status = "SAVE PNG: DESKTOP BUILD ONLY"
+            move cmds
+        }
+        _ => on_core(mut a, msg, cmds)
+    }
 }
 
 fn save_png(a: App) -> bool needs { std.sys.Fs } {

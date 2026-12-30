@@ -11,9 +11,11 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -60,3 +62,73 @@ jobs:
           name: PixelForge-windows-x64
           path: PixelForge.exe
           if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $isTag = "${{ github.ref }}" -like 'refs/tags/*'
+          if ($isTag) { $tag = "${{ github.ref_name }}" } else { $tag = 'nightly' }
+          $ghArgs = @('release', 'create', $tag, 'PixelForge.exe', '--title', "PixelForge $tag",
+                    '--notes', "Automated build of ${{ github.sha }} (${{ github.ref_name }}).")
+          if (-not $isTag) { $ghArgs += '--prerelease' }
+          gh release create @ghArgs 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release upload $tag PixelForge.exe --clobber }
+          gh release view $tag --json url --jq .url
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood 0.0.27 (Linux)
+        run: |
+          set -euo pipefail
+          ver=0.0.27
+          base="https://github.com/anomalyco/blood/releases/download/v$ver"
+          archive="blood-$ver-linux-x86_64.tar.gz"
+          curl -fsSL "$base/$archive" -o "$archive"
+          curl -fsSL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
+          grep "  $archive\$" SHA256SUMS.txt | sha256sum -c -
+          mkdir -p "$HOME/blood"
+          tar -xzf "$archive" -C "$HOME/blood"
+          echo "$HOME/blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install wasm tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+
+      - name: Build WebAssembly surface
+        run: |
+          set -euo pipefail
+          blood build pixel.web --cdylib --target wasm32-unknown-unknown -o web/surface.wasm
+          ls -la web/surface.wasm
+
+      - name: Stage the web host
+        run: |
+          set -euo pipefail
+          js_dir=$(dirname "$(find "$HOME/.cache/blood" -name host.js -print -quit)")
+          echo "js from: $js_dir"
+          cp "$js_dir"/abi.js "$js_dir"/trap.js "$js_dir"/host.js "$js_dir"/window.js "$js_dir"/render.js "$js_dir"/editor.js web/
+          cp "$(find "$HOME/.cache/blood" -name shaders.wgsl.inc -print -quit)" web/ui.wgsl
+          cp web/index.html web/index.html.bak-check 2>/dev/null || true
+          rm -f web/index.html.bak-check
+          ls -la web
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

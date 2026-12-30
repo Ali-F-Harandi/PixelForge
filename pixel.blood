@@ -178,10 +178,13 @@ pub struct App {
     pub sr: i64 = 0
     pub playing: bool = false
     pub status: str = ""
+    pub bg: u8 = 1
+    pub hc: i64 = -1
+    pub hr: i64 = -1
+    pub help: bool = false
 }
 
-pub const TOOL_NAMES: [str; 6] = ["Pencil", "Eraser", "Fill", "Picker", "Line", "Rect"]
-pub const TOOL_GLYPHS: [str; 6] = ["✎", "⌫", "▣", "◉", "/", "▭"]
+pub const TOOL_NAMES: [str; 6] = ["PENCIL", "ERASER", "FILL", "PICKER", "LINE", "RECT"]
 
 pub fn App.new() -> App {
     let fs: Vec<Vec<u8>> = []
@@ -202,7 +205,18 @@ pub fn App.new() -> App {
         sr: 0
         playing: false
         status: ""
+        bg: 1u8
+        hc: -1
+        hr: -1
+        help: false
     }
+}
+
+/// Swaps the primary and secondary palette slots (`X` key).
+pub fn App.swap_colors(mut a: App) {
+    let t = a.color
+    a.color = a.bg
+    a.bg = t
 }
 
 /// Owned copy of frame `i` (indexing yields a view; get_cloned keeps a value).

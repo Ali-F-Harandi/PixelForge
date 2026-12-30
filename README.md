@@ -6,9 +6,17 @@
 A small, Aseprite-inspired pixel-art editor written in [Blood](https://github.com/anomalyco/blood)
 (v0.0.27) on the built-in native `ui` library. One window, one executable.
 
-Every push to `main` runs the **windows-build** workflow: `blood test`, then a Windows x64 build of
-`PixelForge.exe`, uploaded as the `PixelForge-windows-x64` artifact. The stage plan lives in
-[ROADMAP.md](ROADMAP.md).
+▶ **Live WebAssembly build:** https://ali-f-harandi.github.io/PixelForge/ (deployed on every push)
+
+Every push to `main` runs the **windows-build** workflow:
+
+- `windows` job — `blood test`, then a Windows x64 build of `PixelForge.exe`: uploaded as the
+  `PixelForge-windows-x64` artifact and published to **GitHub Releases** (`nightly` from `main`,
+  the tag name on `v*` tags).
+- `web` job — builds `pixel.web` to `wasm32-unknown-unknown` (`web/surface.wasm`), stages the
+  `ui.web` JS host + WebGPU shader, and deploys to **GitHub Pages**.
+
+The stage plan lives in [ROADMAP.md](ROADMAP.md).
 
 ![preview](screenshot.png)
 
@@ -41,6 +49,13 @@ On Windows the same source builds as a GUI-subsystem exe with an embedded icon:
 
 ```powershell
 blood build pixel.main --target windows-x64 -o PixelForge.exe
+```
+
+WebAssembly (browser) build:
+
+```sh
+blood build pixel.web --cdylib --target wasm32-unknown-unknown -o web/surface.wasm
+# then copy ui.web's js/{abi,trap,host,window,render,editor}.js and ui/linux/shaders.wgsl.inc -> web/ui.wgsl
 ```
 
 ## Files
