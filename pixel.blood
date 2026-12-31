@@ -272,9 +272,14 @@ pub struct App {
     pub moving: bool = false
     pub mv_ox: i64 = 0
     pub mv_oy: i64 = 0
+    pub panning: bool = false
+    pub pan_x: f32 = 0.0
+    pub pan_y: f32 = 0.0
+    pub pan_lx: i32 = 0
+    pub pan_ly: i32 = 0
 }
 
-pub const TOOL_NAMES: [str; 8] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT ", "ELLIPSE ", "SELECT "]
+pub const TOOL_NAMES: [str; 9] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT ", "ELLIPSE ", "SELECT ", "GRADIENT "]
 
 pub fn App.new() -> App {
     let cels: Vec<Vec<u8>> = []
@@ -330,6 +335,11 @@ pub fn App.new() -> App {
         moving: false
         mv_ox: 0
         mv_oy: 0
+        panning: false
+        pan_x: 0.0
+        pan_y: 0.0
+        pan_lx: 0
+        pan_ly: 0
     }
 }
 
@@ -459,12 +469,13 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
     a.lr = r
     a.has_last = true
     a.push_undo()
-    if t == 4u8 || t == 5u8 || t == 6u8 {
+    if t == 4u8 || t == 5u8 || t == 6u8 || t == 8u8 {
         a.dragging = true
         let f = a.cel(a.sel, a.cur)
         if t == 4u8 { a.stroke_line(mut f, c, r, c, r, a.color) }
         else if t == 5u8 { a.stroke_rect(mut f, c, r, c, r, a.color) }
-        else { a.stroke_ellipse(mut f, c, r, c, r, a.color) }
+        else if t == 6u8 { a.stroke_ellipse(mut f, c, r, c, r, a.color) }
+        else { a.stroke_gradient(mut f, c, r, c, r) }
         a.mask_sel(mut f)
         a.set_cel(a.sel, a.cur, move f)
         return
@@ -564,6 +575,10 @@ pub fn App.move_to(mut a: App, c: i64, r: i64) {
     } else if t == 6u8 {
         let f = a.snap.clone()
         a.stroke_ellipse(mut f, a.sc, a.sr, c, r, a.color)
+        a.set_cel(a.sel, a.cur, move f)
+    } else if t == 8u8 {
+        let f = a.snap.clone()
+        a.stroke_gradient(mut f, a.sc, a.sr, c, r)
         a.set_cel(a.sel, a.cur, move f)
     }
     a.lc = c
@@ -1405,4 +1420,29 @@ pub fn App.new_doc(mut a: App, w2: u64, h2: u64) {
     a.has_sel = false
     a.undo.clear()
     a.redo.clear()
+}
+
+pub const BAYER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+/// Dithered linear gradient from the drag start (colour) to the drag end (BG), whole sprite.
+pub fn App.stroke_gradient(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i64) {
+    let w = a.w.to_i64()
+    let h = a.h.to_i64()
+    let dx = (x1 - x0).to_f32()
+    let dy = (y1 - y0).to_f32()
+    let len2 = dx * dx + dy * dy
+    let y = 0i64
+    while y < h {
+        let x = 0i64
+        while x < w {
+            let px = (x - x0).to_f32()
+            let py = (y - y0).to_f32()
+            let t = if len2 <= 0.0 { 0.0 } else { std.f32.clamp((px * dx + py * dy) / len2, 0.0, 1.0) }
+            let th = (BAYER[((y & 3i64) * 4i64 + (x & 3i64)).to_u64()].to_f32() + 0.5) / 16.0
+            let v = if t > th { a.bg } else { a.color }
+            set_px(mut f, w, h, x, y, v)
+            x += 1
+        }
+        y += 1
+    }
 }

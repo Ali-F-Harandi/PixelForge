@@ -382,3 +382,15 @@ test "palette edit, parse_hex and pxf keeps the palette" {
     assert load_pxf(mut b, to_pxf(a))
     assert b.pal[8] == 0x123456u32
 }
+
+test "gradient tool dithers between colour and BG" {
+    let a = App.new()
+    a.tool = 8u8
+    a.color = 12u8
+    a.bg = 1u8
+    a.begin(0, 0)
+    a.move_to(31, 0)
+    a.end_stroke()
+    assert get_px(a.cel(0, 0), 32i64, 32i64, 0, 0) == 12u8
+    assert get_px(a.cel(0, 0), 32i64, 32i64, 31, 0) == 1u8
+}

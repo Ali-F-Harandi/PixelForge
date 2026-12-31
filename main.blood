@@ -46,6 +46,9 @@ namespace pixel
     NewSize(u8)
     ResizeSize(u8)
     PalEdit(str)
+    PanStart(i32, i32)
+    PanMove(i32, i32)
+    PanEnd
     Noop
 }
 
@@ -178,7 +181,7 @@ priv fn paint_overlay(mut c: ui.canvas.Ctx, spw: f32, sph: f32, zp: f32, k: Skin
 }
 
 /// 8x8 pixel-art tool icons, row-major, '#' = ink.
-pub const ICONS: [str; 64] = [
+pub const ICONS: [str; 72] = [
     ".......#",
     "......##",
     ".....##.",
@@ -243,13 +246,21 @@ pub const ICONS: [str; 64] = [
     "#......#",
     "#......#",
     "##.##.##",
+    "........",
+    "#.......",
+    "##......",
+    ".##.....",
+    ".###....",
+    "..###...",
+    "..####..",
+    "...#####",
 ]
 
 /// Tool button: flat background stroke plus the 16x16 icon centred on it (both strokes, so the
 /// wasm host paints the rail too).
 priv fn paint_tool_btn(mut c: ui.canvas.Ctx, t: u64, bg: ui.Color, ink: ui.Color) {
-    c.line(ui.canvas.Pt.new(0.0, 18.0), ui.canvas.Pt.new(42.0, 18.0), ui.canvas.StrokeStyle { width: 36.0, ink: bg })
-    paint_icon(mut c, t, 13.0, 10.0, 16.0, ink)
+    c.line(ui.canvas.Pt.new(0.0, 16.0), ui.canvas.Pt.new(42.0, 16.0), ui.canvas.StrokeStyle { width: 32.0, ink: bg })
+    paint_icon(mut c, t, 13.0, 8.0, 16.0, ink)
 }
 
 priv fn paint_icon(mut c: ui.canvas.Ctx, t: u64, ox: f32, oy: f32, sz: f32, ink: ui.Color) {
@@ -356,11 +367,11 @@ priv fn tools_col(mut v: ui.View<Msg>, k: Skin, a: App) {
     let bg_st = v.style(ui.Style { bg: .Some(bgc), border_w: 1.0, border: .Some(k.border) })
     v.col("tools", ui.Box { w: .Fixed(44.0), gap: 4.0 }) { mut v =>
         let i = 0u64
-        while i < 8u64 {
+        while i < 9u64 {
             let active = a.tool == i.to_u8()
             let bgi = if active { k.accent } else { k.panel }
             let ink = if active { k.accent_ink } else { k.text }
-            v.canvas("t${i}", ui.Size { w: 42.0, h: 36.0 }) { mut c, _ =>
+            v.canvas("t${i}", ui.Size { w: 42.0, h: 32.0 }) { mut c, _ =>
                 paint_tool_btn(mut c, i, bgi, ink)
             }
             v.on_click(.Tool(i.to_u8()))
@@ -375,11 +386,18 @@ priv fn tools_col(mut v: ui.View<Msg>, k: Skin, a: App) {
     }
 }
 
-priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, ghost: Vec<u8>, zp: f32) {
+priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, ghost: Vec<u8>, zp: f32, cw: f32, ch: f32) {
     let pane = v.style(ui.Style { bg: .Some(k.panel), border_w: 1.0, border: .Some(k.border) })
     let spw = a.w.to_f32() * zp
     let sph = a.h.to_f32() * zp
-    v.col("center", ui.Box { h: .Fill, w: .Fill, style: pane, align: .Center, justify: .Center }) { mut v =>
+    let maxx = if cw > spw { cw - spw } else { 0.0 }
+    let maxy = if ch > sph { ch - sph } else { 0.0 }
+    let offx = std.f32.clamp((cw - spw) * 0.5 + a.pan_x, 0.0, maxx)
+    let offy = std.f32.clamp((ch - sph) * 0.5 + a.pan_y, 0.0, maxy)
+    v.col("center", ui.Box { h: .Fill, w: .Fill, style: pane, align: .Start, justify: .Start }) { mut v =>
+        if offy > 0.0 { v.spacer("spy", .Fixed { pt: 1.0 }, .Fixed { pt: offy }) }
+        v.row("sprow", ui.Box { align: .Start }) { mut v =>
+        if offx > 0.0 { v.spacer("spx", .Fixed { pt: offx }, .Fixed { pt: 1.0 }) }
         v.stack("sprite", ui.Box { w: .Fixed(spw), h: .Fixed(sph) }) { mut v =>
             v.col("bands", ui.Box { w: .Fixed(spw), h: .Fixed(sph), gap: 0.0 }) { mut v =>
                 let row = 0u64
@@ -403,11 +421,13 @@ priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, ghost: 
         v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
             match ev.kind {
                 .Move => {
+                    if a.panning { .Send(.PanMove((ev.x + ev.rect.x).to_i32(), (ev.y + ev.rect.y).to_i32())) } else {
                     let col = std.f32.floor(ev.x / zp).to_i64()
                     let rr = std.f32.floor(ev.y / zp).to_i64()
                     let nc = if in_bounds(a.w.to_i64(), a.h.to_i64(), col, rr) { col } else { -1i64 }
                     let nr = if in_bounds(a.w.to_i64(), a.h.to_i64(), col, rr) { rr } else { -1i64 }
                     if nc == a.hc && nr == a.hr { .Pass } else { .Send(.Hover(nc, nr)) }
+                    }
                 }
                 .Leave => {
                     if a.hc == -1i64 && a.hr == -1i64 { .Pass } else { .Send(.Hover(-1, -1)) }
@@ -417,11 +437,17 @@ priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, ghost: 
                         let col = std.f32.floor(ev.x / zp).to_i64()
                         let rr = std.f32.floor(ev.y / zp).to_i64()
                         if in_bounds(a.w.to_i64(), a.h.to_i64(), col, rr) { .Send(.PickBg(col, rr)) } else { .Pass }
+                    } else if button is .Middle {
+                        .Send(.PanStart((ev.x + ev.rect.x).to_i32(), (ev.y + ev.rect.y).to_i32()))
                     } else { .Pass }
+                }
+                .Up { .. } => {
+                    if a.panning { .Send(.PanEnd) } else { .Pass }
                 }
                 _ => .Pass
             }
         })
+        }
     }
 }
 
@@ -628,6 +654,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: '+' }, ui.Mods {}, .ZoomStep(1))
     v.key(ui.KeyIn.Char { ch: '-' }, ui.Mods {}, .ZoomStep(-1))
     v.key(ui.KeyIn.Char { ch: '0' }, ui.Mods {}, .ZoomStep(0))
+    v.key(ui.KeyIn.Char { ch: '9' }, ui.Mods {}, .Tool(8u8))
     v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { ctrl: true }, .Undo)
     v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { cmd: true }, .Undo)
     v.key(ui.KeyIn.Char { ch: 'y' }, ui.Mods { ctrl: true }, .Redo)
@@ -673,7 +700,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
             let ghost: Vec<u8> = if a.onion && a.cur > 0u64 { a.composite(a.cur - 1u64) } else { new_frame() }
             v.row("body", ui.Box { h: .Fill, gap }) { mut v =>
                 tools_col(mut v, k, a)
-                center_pane(mut v, k, a, comp, ghost, zp)
+                center_pane(mut v, k, a, comp, ghost, zp, cw, ch)
                 side_col(mut v, k, a, side_w)
             }
         }
@@ -777,6 +804,20 @@ pub fn on_core(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         .PalEdit(s) => {
             if parse_hex(s) is .Some(v) { a.pal[a.color.to_u64()] = v }
         }
+        .PanStart(x, y) => {
+            a.panning = true
+            a.pan_lx = x
+            a.pan_ly = y
+        }
+        .PanMove(x, y) => {
+            if a.panning {
+                a.pan_x += (x - a.pan_lx).to_f32()
+                a.pan_y += (y - a.pan_ly).to_f32()
+                a.pan_lx = x
+                a.pan_ly = y
+            }
+        }
+        .PanEnd => a.panning = false
         .Noop => ()
     }
     move cmds

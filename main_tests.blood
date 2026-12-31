@@ -77,4 +77,8 @@ test "swap, hover and help go through on_core" {
     assert a.zoom == 0u8
     let _ = on_core(mut a, .PalEdit("#00ff88"), ui.Cmds.new<Msg>())
     assert a.pal[1] == 0x00ff88u32
+    let _ = on_core(mut a, .PanStart(100, 100), ui.Cmds.new<Msg>())
+    let _ = on_core(mut a, .PanMove(110, 95), ui.Cmds.new<Msg>())
+    let _ = on_core(mut a, .PanEnd, ui.Cmds.new<Msg>())
+    assert a.pan_x == 10.0 && a.pan_y == -5.0
 }
