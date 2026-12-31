@@ -340,3 +340,17 @@ test "selection clips drawing" {
     assert get_px(a.cel(0, 0), 6, 5) == 5u8
     assert get_px(a.cel(0, 0), 15, 5) == 0u8
 }
+
+test "flip horizontal and vertical" {
+    let a = App.new()
+    a.color = 5u8
+    a.begin(2, 3)
+    a.end_stroke()
+    a.flip_h()
+    assert get_px(a.cel(0, 0), 29, 3) == 5u8
+    assert get_px(a.cel(0, 0), 2, 3) == 0u8
+    a.flip_v()
+    assert get_px(a.cel(0, 0), 29, 28) == 5u8
+    a.undo_step()
+    assert get_px(a.cel(0, 0), 29, 3) == 5u8
+}

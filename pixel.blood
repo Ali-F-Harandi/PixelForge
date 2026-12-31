@@ -295,6 +295,7 @@ pub struct App {
     pub brush: u8 = 1
     pub sym: bool = false
     pub solid: bool = false
+    pub zoom: u8 = 0
 }
 
 pub const TOOL_NAMES: [str; 8] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT ", "ELLIPSE ", "SELECT "]
@@ -346,6 +347,7 @@ pub fn App.new() -> App {
         brush: 1u8
         sym: false
         solid: false
+        zoom: 0u8
     }
 }
 
@@ -1215,4 +1217,44 @@ priv fn App.mask_sel(a: App, mut f: Vec<u8>) {
         if !inside { f[i] = a.snap[i] }
         i += 1
     }
+}
+
+/// Flips the current layer's frame left-right (undoable). With a selection, flips inside it.
+pub fn App.flip_h(mut a: App) {
+    a.push_undo()
+    let f = a.cel(a.sel, a.cur)
+    let y = 0u64
+    while y < 32u64 {
+        let x = 0u64
+        while x < 16u64 {
+            let i = y * 32u64 + x
+            let j = y * 32u64 + (31u64 - x)
+            let t = f[i]
+            f[i] = f[j]
+            f[j] = t
+            x += 1
+        }
+        y += 1
+    }
+    a.set_cel(a.sel, a.cur, move f)
+}
+
+/// Flips the current layer's frame top-bottom (undoable).
+pub fn App.flip_v(mut a: App) {
+    a.push_undo()
+    let f = a.cel(a.sel, a.cur)
+    let y = 0u64
+    while y < 16u64 {
+        let x = 0u64
+        while x < 32u64 {
+            let i = y * 32u64 + x
+            let j = (31u64 - y) * 32u64 + x
+            let t = f[i]
+            f[i] = f[j]
+            f[j] = t
+            x += 1
+        }
+        y += 1
+    }
+    a.set_cel(a.sel, a.cur, move f)
 }

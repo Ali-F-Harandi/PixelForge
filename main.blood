@@ -40,8 +40,13 @@ namespace pixel
     Brush(u8)
     SymToggle
     SolidToggle
+    ZoomStep(i64)
+    FlipH
+    FlipV
     Noop
 }
+
+const ZOOMS: [f32; 8] = [4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0]
 
 struct Skin {
     bg: ui.Color
@@ -578,6 +583,11 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: '4' }, ui.Mods {}, .Brush(4u8))
     v.key(ui.KeyIn.Char { ch: 'm' }, ui.Mods {}, .SymToggle)
     v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods {}, .SolidToggle)
+    v.key(ui.KeyIn.Char { ch: 'h' }, ui.Mods {}, .FlipH)
+    v.key(ui.KeyIn.Char { ch: 'j' }, ui.Mods {}, .FlipV)
+    v.key(ui.KeyIn.Char { ch: '+' }, ui.Mods {}, .ZoomStep(1))
+    v.key(ui.KeyIn.Char { ch: '-' }, ui.Mods {}, .ZoomStep(-1))
+    v.key(ui.KeyIn.Char { ch: '0' }, ui.Mods {}, .ZoomStep(0))
     v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { ctrl: true }, .Undo)
     v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { cmd: true }, .Undo)
     v.key(ui.KeyIn.Char { ch: 'y' }, ui.Mods { ctrl: true }, .Redo)
@@ -609,7 +619,8 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     let gap = 8.0
     let cw = w - pad * 2.0 - tools_w - side_w - gap * 2.0
     let ch = h - pad * 2.0 - head_h - file_h - time_h - status_h - gap * 4.0
-    let zp = std.f32.clamp(std.f32.floor(std.f32.min(cw, ch) / 32.0), 4.0, 24.0)
+    let auto = std.f32.clamp(std.f32.floor(std.f32.min(cw, ch) / 32.0), 4.0, 24.0)
+    let zp = if a.zoom == 0u8 { auto } else { ZOOMS[(a.zoom - 1u8).to_u64()] }
 
     let root = v.style(ui.Style { bg: .Some(k.bg), pad: ui.Insets.all(pad) })
     v.col("root", ui.Box { h: .Fill, gap, style: root }) { mut v =>
@@ -708,6 +719,19 @@ pub fn on_core(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         .Brush(n) => a.brush = if n < 1u8 { 1u8 } else if n > 4u8 { 4u8 } else { n }
         .SymToggle => a.sym = !a.sym
         .SolidToggle => a.solid = !a.solid
+        .ZoomStep(d) => {
+            if d == 0i64 {
+                a.zoom = 0u8
+            } else if a.zoom == 0u8 {
+                a.zoom = if d > 0i64 { 5u8 } else { 3u8 }
+            } else {
+                let z = a.zoom.to_i64() + d
+                let c = if z < 1i64 { 1i64 } else if z > 8i64 { 8i64 } else { z }
+                a.zoom = c.to_u8()
+            }
+        }
+        .FlipH => a.flip_h()
+        .FlipV => a.flip_v()
         .Noop => ()
     }
     move cmds

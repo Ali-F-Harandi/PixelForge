@@ -91,6 +91,12 @@ Goal: the application itself looks like a pixel-art tool, not a generic app.
 - [ ] Brush size, X-symmetry, pan/zoom, filled shapes (left from Stage 3)
 - [ ] New sprite sizes 16/64/custom + resize (left from Stage 4)
 
+## Parity backlog
+
+See [PARITY.md](PARITY.md) for the full feature-by-feature comparison with Aseprite and what remains
+(main gaps: variable sprite size, palette editor, drag/transform selection, lasso/wand, pan,
+preview window, .ase format, GIF, preferences, scripting).
+
 ## Working agreement
 
 - `blood test` and `blood lint` must be clean before every push.

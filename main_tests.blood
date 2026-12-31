@@ -71,4 +71,8 @@ test "swap, hover and help go through on_core" {
     assert a.dir == "X:/out"
     let _ = on_core(mut a, .ThemeToggle, ui.Cmds.new<Msg>())
     assert a.light
+    let _ = on_core(mut a, .ZoomStep(1), ui.Cmds.new<Msg>())
+    assert a.zoom == 5u8
+    let _ = on_core(mut a, .ZoomStep(0), ui.Cmds.new<Msg>())
+    assert a.zoom == 0u8
 }
