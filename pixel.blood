@@ -16,22 +16,22 @@ pub fn new_frame() -> Vec<u8> {
     Vec.filled(W * H, 0u8)
 }
 
-pub fn in_bounds(x: i64, y: i64) -> bool {
-    x >= 0 && y >= 0 && x < 32 && y < 32
+pub fn in_bounds(w: i64, h: i64, x: i64, y: i64) -> bool {
+    x >= 0 && y >= 0 && x < w && y < h
 }
 
-pub fn set_px(mut px: Vec<u8>, x: i64, y: i64, v: u8) {
-    if !in_bounds(x, y) { return }
-    px[(y * 32 + x).to_u64()] = v
+pub fn set_px(mut px: Vec<u8>, w: i64, h: i64, x: i64, y: i64, v: u8) {
+    if !in_bounds(w, h, x, y) { return }
+    px[(y * w + x).to_u64()] = v
 }
 
-pub fn get_px(px: Vec<u8>, x: i64, y: i64) -> u8 {
-    if !in_bounds(x, y) { return 0u8 }
-    px[(y * 32 + x).to_u64()]
+pub fn get_px(px: Vec<u8>, w: i64, h: i64, x: i64, y: i64) -> u8 {
+    if !in_bounds(w, h, x, y) { return 0u8 }
+    px[(y * w + x).to_u64()]
 }
 
 /// Bresenham line into the pixel buffer.
-pub fn draw_line(mut px: Vec<u8>, ax: i64, ay: i64, x1: i64, y1: i64, v: u8) {
+pub fn draw_line(mut px: Vec<u8>, w: i64, h: i64, ax: i64, ay: i64, x1: i64, y1: i64, v: u8) {
     let x0 = ax
     let y0 = ay
     let dx = if x1 > x0 { x1 - x0 } else { x0 - x1 }
@@ -41,7 +41,7 @@ pub fn draw_line(mut px: Vec<u8>, ax: i64, ay: i64, x1: i64, y1: i64, v: u8) {
     let sy: i64 = if y0 < y1 { 1 } else { -1 }
     let mut_err = dx + dy
     loop {
-        set_px(mut px, x0, y0, v)
+        set_px(mut px, w, h, x0, y0, v)
         if x0 == x1 && y0 == y1 { break }
         let e2 = 2 * mut_err
         if e2 >= dy {
@@ -55,27 +55,27 @@ pub fn draw_line(mut px: Vec<u8>, ax: i64, ay: i64, x1: i64, y1: i64, v: u8) {
     }
 }
 
-pub fn draw_rect(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
+pub fn draw_rect(mut px: Vec<u8>, w: i64, h: i64, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
     let x0 = if ax < bx { ax } else { bx }
     let x1 = if ax < bx { bx } else { ax }
     let y0 = if ay < by { ay } else { by }
     let y1 = if ay < by { by } else { ay }
     let x = x0
     while x <= x1 {
-        set_px(mut px, x, y0, v)
-        set_px(mut px, x, y1, v)
+        set_px(mut px, w, h, x, y0, v)
+        set_px(mut px, w, h, x, y1, v)
         x += 1
     }
     let y = y0
     while y <= y1 {
-        set_px(mut px, x0, y, v)
-        set_px(mut px, x1, y, v)
+        set_px(mut px, w, h, x0, y, v)
+        set_px(mut px, w, h, x1, y, v)
         y += 1
     }
 }
 
 /// Ellipse outline inscribed in the (ax,ay)-(bx,by) bounding box.
-pub fn draw_ellipse(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
+pub fn draw_ellipse(mut px: Vec<u8>, w: i64, h: i64, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
     let x0 = if ax < bx { ax } else { bx }
     let x1 = if ax < bx { bx } else { ax }
     let y0 = if ay < by { ay } else { by }
@@ -92,8 +92,8 @@ pub fn draw_ellipse(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) 
             let oy = ry * std.f32.sqrt(s)
             let ya = std.f32.round(cy - oy).to_i64()
             let yb = std.f32.round(cy + oy).to_i64()
-            set_px(mut px, xi, ya, v)
-            set_px(mut px, xi, yb, v)
+            set_px(mut px, w, h, xi, ya, v)
+            set_px(mut px, w, h, xi, yb, v)
         }
         xi += 1
     }
@@ -105,15 +105,15 @@ pub fn draw_ellipse(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) 
             let ox = rx * std.f32.sqrt(s)
             let xa = std.f32.round(cx - ox).to_i64()
             let xb = std.f32.round(cx + ox).to_i64()
-            set_px(mut px, xa, yi, v)
-            set_px(mut px, xb, yi, v)
+            set_px(mut px, w, h, xa, yi, v)
+            set_px(mut px, w, h, xb, yi, v)
         }
         yi += 1
     }
 }
 
 /// Filled rectangle (inclusive corners).
-pub fn fill_rect(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
+pub fn fill_rect(mut px: Vec<u8>, w: i64, h: i64, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
     let x0 = if ax < bx { ax } else { bx }
     let x1 = if ax < bx { bx } else { ax }
     let y0 = if ay < by { ay } else { by }
@@ -122,7 +122,7 @@ pub fn fill_rect(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
     while y <= y1 {
         let x = x0
         while x <= x1 {
-            set_px(mut px, x, y, v)
+            set_px(mut px, w, h, x, y, v)
             x += 1
         }
         y += 1
@@ -130,7 +130,7 @@ pub fn fill_rect(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
 }
 
 /// Filled ellipse (scanline fill over the same inscribed ellipse as draw_ellipse).
-pub fn fill_ellipse(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
+pub fn fill_ellipse(mut px: Vec<u8>, w: i64, h: i64, ax: i64, ay: i64, bx: i64, by: i64, v: u8) {
     let x0 = if ax < bx { ax } else { bx }
     let x1 = if ax < bx { bx } else { ax }
     let y0 = if ay < by { ay } else { by }
@@ -149,7 +149,7 @@ pub fn fill_ellipse(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) 
             let xb = std.f32.round(cx + ox).to_i64()
             let x = xa
             while x <= xb {
-                set_px(mut px, x, yi, v)
+                set_px(mut px, w, h, x, yi, v)
                 x += 1
             }
         }
@@ -158,17 +158,17 @@ pub fn fill_ellipse(mut px: Vec<u8>, ax: i64, ay: i64, bx: i64, by: i64, v: u8) 
 }
 
 /// 4-connected flood fill starting at `(sx, sy)`.
-pub fn flood_fill(mut px: Vec<u8>, sx: i64, sy: i64, v: u8) {
-    if !in_bounds(sx, sy) { return }
-    let target = get_px(px, sx, sy)
+pub fn flood_fill(mut px: Vec<u8>, w: i64, h: i64, sx: i64, sy: i64, v: u8) {
+    if !in_bounds(w, h, sx, sy) { return }
+    let target = get_px(px, w, h, sx, sy)
     if target == v { return }
     let stack: Vec<(i64, i64)> = []
     stack.push((sx, sy))
     while true {
         let (x, y) = stack.pop() ?? break
-        if !in_bounds(x, y) { continue }
-        if get_px(px, x, y) != target { continue }
-        set_px(mut px, x, y, v)
+        if !in_bounds(w, h, x, y) { continue }
+        if get_px(px, w, h, x, y) != target { continue }
+        set_px(mut px, w, h, x, y, v)
         stack.push((x + 1, y))
         stack.push((x - 1, y))
         stack.push((x, y + 1))
@@ -201,47 +201,9 @@ priv fn png_chunk(mut out: std.bytes.Bytes, kind: str, data: Vec<u8>) {
     out.push_u32_be(crc)
 }
 
-/// Encodes a 32x32 palette-indexed image as an RGBA PNG (zlib-compressed IDAT).
-pub fn png_bytes(px: Vec<u8>) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    out.push_bytes([0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-    let ihdr = std.bytes.Bytes.new()
-    ihdr.push_u32_be(32u32)
-    ihdr.push_u32_be(32u32)
-    ihdr.push_byte(8u8)
-    ihdr.push_byte(6u8)
-    ihdr.push_byte(0u8)
-    ihdr.push_byte(0u8)
-    ihdr.push_byte(0u8)
-    png_chunk(mut out, "IHDR", ihdr.into_vec())
-    let raw: Vec<u8> = []
-    let y: u64 = 0
-    while y < 32u64 {
-        raw.push(0u8)
-        let x: u64 = 0
-        while x < 32u64 {
-            let i = px[y * 32u64 + x]
-            if i == 0u8 {
-                raw.push(0u8)
-                raw.push(0u8)
-                raw.push(0u8)
-                raw.push(0u8)
-            } else {
-                let c = PAL[i.to_u64()]
-                raw.push(((c >> 16) & 0xFF).to_u8())
-                raw.push(((c >> 8) & 0xFF).to_u8())
-                raw.push((c & 0xFF).to_u8())
-                raw.push(255u8)
-            }
-            x += 1
-        }
-        y += 1
-    }
-    let z = std.compress.deflate.deflate_zlib(raw)
-    png_chunk(mut out, "IDAT", z)
-    let empty: Vec<u8> = []
-    png_chunk(mut out, "IEND", empty)
-    out.into_vec()
+/// Encodes a palette-indexed image (w x h) as an RGBA PNG.
+pub fn png_bytes(px: Vec<u8>, w: u64, h: u64) -> Vec<u8> {
+    png_rgba(w, h, rgba_of(px))
 }
 
 /// Whole-document snapshot kept on the undo stack (layers x frames, names, visibility).
@@ -259,6 +221,8 @@ pub struct App {
     pub cels: Vec<Vec<u8>> = []
     pub layer_names: Vec<str> = []
     pub layer_vis: Vec<bool> = []
+    pub w: u64 = 32u64
+    pub h: u64 = 32u64
     pub nframes: u64 = 1
     pub nlayers: u64 = 1
     pub cur: u64 = 0
@@ -311,6 +275,8 @@ pub fn App.new() -> App {
         cels: cels
         layer_names: names
         layer_vis: vis
+        w: 32u64
+        h: 32u64
         nframes: 1u64
         nlayers: 1u64
         cur: 0u64
@@ -376,7 +342,7 @@ pub fn App.set_cel(mut a: App, li: u64, fi: u64, move px: Vec<u8>) {
 
 /// Flattens the visible layers of `fi` (bottom to top) into one palette-indexed image.
 pub fn App.composite(a: App, fi: u64) -> Vec<u8> {
-    let out = new_frame()
+    let out = Vec.filled(a.w * a.h, 0u8)
     let li = 0u64
     while li < a.nlayers {
         if a.layer_vis.get_view(li) is .Some(v) && !v {
@@ -385,7 +351,7 @@ pub fn App.composite(a: App, fi: u64) -> Vec<u8> {
         }
         let cel = a.cel(li, fi)
         let i = 0u64
-        while i < 1024u64 {
+        while i < a.w * a.h {
             let p = cel[i]
             if p != 0u8 { out[i] = p }
             i += 1
@@ -439,7 +405,7 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
     a.status = ""
     let t = a.tool
     if t == 3u8 {
-        let v = get_px(a.composite(a.cur), c, r)
+        let v = get_px(a.composite(a.cur), a.w.to_i64(), a.h.to_i64(), c, r)
         if v != 0u8 { a.color = v }
         return
     }
@@ -475,7 +441,7 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
     }
     if t == 2u8 {
         let f = a.cel(a.sel, a.cur)
-        flood_fill(mut f, c, r, a.color)
+        flood_fill(mut f, a.w.to_i64(), a.h.to_i64(), c, r, a.color)
         a.mask_sel(mut f)
         a.set_cel(a.sel, a.cur, move f)
         a.dragging = false
@@ -495,8 +461,10 @@ pub fn App.move_to(mut a: App, c: i64, r: i64) {
     if !a.dragging || !a.has_last { return }
     let t = a.tool
     if t == 7u8 {
-        let cc = if c < 0i64 { 0i64 } else if c > 31i64 { 31i64 } else { c }
-        let rr = if r < 0i64 { 0i64 } else if r > 31i64 { 31i64 } else { r }
+        let wm = a.w.to_i64() - 1i64
+        let hm = a.h.to_i64() - 1i64
+        let cc = if c < 0i64 { 0i64 } else if c > wm { wm } else { c }
+        let rr = if r < 0i64 { 0i64 } else if r > hm { hm } else { r }
         let x0 = if a.sc < cc { a.sc } else { cc }
         let y0 = if a.sr < rr { a.sr } else { rr }
         let x1 = if a.sc < cc { cc } else { a.sc }
@@ -667,7 +635,7 @@ pub fn App.copy_sel(mut a: App) {
     while yy < a.sel_h {
         let xx = 0i64
         while xx < a.sel_w {
-            buf.push(get_px(cel, a.sel_x + xx, a.sel_y + yy))
+            buf.push(get_px(cel, a.w.to_i64(), a.h.to_i64(), a.sel_x + xx, a.sel_y + yy))
             xx += 1
         }
         yy += 1
@@ -686,7 +654,7 @@ pub fn App.clear_sel(mut a: App) {
     while yy < a.sel_h {
         let xx = 0i64
         while xx < a.sel_w {
-            set_px(mut f, a.sel_x + xx, a.sel_y + yy, 0u8)
+            set_px(mut f, a.w.to_i64(), a.h.to_i64(), a.sel_x + xx, a.sel_y + yy, 0u8)
             xx += 1
         }
         yy += 1
@@ -712,7 +680,7 @@ pub fn App.paste_clip(mut a: App) {
         let xx = 0i64
         while xx < a.clip_w {
             let v = a.clip[(yy * a.clip_w + xx).to_u64()]
-            if v != 0u8 { set_px(mut f, ox + xx, oy + yy, v) }
+            if v != 0u8 { set_px(mut f, a.w.to_i64(), a.h.to_i64(), ox + xx, oy + yy, v) }
             xx += 1
         }
         yy += 1
@@ -734,7 +702,7 @@ pub fn App.nudge_sel(mut a: App, dx: i64, dy: i64) {
     while yy < a.sel_h {
         let xx = 0i64
         while xx < a.sel_w {
-            buf.push(get_px(src, a.sel_x + xx, a.sel_y + yy))
+            buf.push(get_px(src, a.w.to_i64(), a.h.to_i64(), a.sel_x + xx, a.sel_y + yy))
             xx += 1
         }
         yy += 1
@@ -745,7 +713,7 @@ pub fn App.nudge_sel(mut a: App, dx: i64, dy: i64) {
     while cy < a.sel_h {
         let cx = 0i64
         while cx < a.sel_w {
-            set_px(mut f, a.sel_x + cx, a.sel_y + cy, 0u8)
+            set_px(mut f, a.w.to_i64(), a.h.to_i64(), a.sel_x + cx, a.sel_y + cy, 0u8)
             cx += 1
         }
         cy += 1
@@ -757,7 +725,7 @@ pub fn App.nudge_sel(mut a: App, dx: i64, dy: i64) {
         let wx = 0i64
         while wx < a.sel_w {
             let v = buf[(wy * a.sel_w + wx).to_u64()]
-            if v != 0u8 { set_px(mut f, nx + wx, ny + wy, v) }
+            if v != 0u8 { set_px(mut f, a.w.to_i64(), a.h.to_i64(), nx + wx, ny + wy, v) }
             wx += 1
         }
         wy += 1
@@ -821,18 +789,19 @@ pub fn png_rgba(w: u64, h: u64, rgba: Vec<u8>) -> Vec<u8> {
     out.into_vec()
 }
 
-/// One wide sprite sheet: every frame's composite side by side (nframes*32 by 32 RGBA).
+/// One wide sprite sheet: every frame's composite side by side (nframes*w by h RGBA).
 pub fn spritesheet_rgba(a: App) -> Vec<u8> {
-    let out: Vec<u8> = Vec.filled(a.nframes * 32u64 * 32u64 * 4u64, 0u8)
+    let cell = a.w * a.h
+    let out: Vec<u8> = Vec.filled(a.nframes * cell * 4u64, 0u8)
     let f = 0u64
     while f < a.nframes {
         let comp = a.composite(f)
         let i = 0u64
-        while i < 1024u64 {
+        while i < cell {
             let v = comp[i]
             if v != 0u8 {
                 let c = PAL[v.to_u64()]
-                let o = (f * 1024u64 + i) * 4u64
+                let o = (f * cell + i) * 4u64
                 out[o] = ((c >> 16) & 0xFF).to_u8()
                 out[o + 1u64] = ((c >> 8) & 0xFF).to_u8()
                 out[o + 2u64] = (c & 0xFF).to_u8()
@@ -996,18 +965,14 @@ pub fn rgba_to_indices(w: u64, h: u64, rgba: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// Replaces the document with a single-layer, single-frame sprite from decoded PNG indices
-/// (top-left 32x32 window).
+/// Replaces the document with a single-layer, single-frame sprite from decoded PNG indices.
 pub fn App.load_indices(mut a: App, w: u64, h: u64, idx: Vec<u8>) {
-    let f = new_frame()
-    let yy = 0u64
-    while yy < 32u64 && yy < h {
-        let xx = 0u64
-        while xx < 32u64 && xx < w {
-            f[yy * 32u64 + xx] = idx[yy * w + xx]
-            xx += 1
-        }
-        yy += 1
+    if w < 8u64 || h < 8u64 || w > 64u64 || h > 64u64 { return }
+    let f = Vec.filled(w * h, 0u8)
+    let i = 0u64
+    while i < w * h && i < idx.len() {
+        f[i] = idx[i]
+        i += 1
     }
     let cels: Vec<Vec<u8>> = []
     cels.push(f)
@@ -1018,6 +983,8 @@ pub fn App.load_indices(mut a: App, w: u64, h: u64, idx: Vec<u8>) {
     a.cels = cels
     a.layer_names = names
     a.layer_vis = vis
+    a.w = w
+    a.h = h
     a.nframes = 1u64
     a.nlayers = 1u64
     a.cur = 0u64
@@ -1031,8 +998,8 @@ pub fn App.load_indices(mut a: App, w: u64, h: u64, idx: Vec<u8>) {
 /// per layer: u16 name_len + name + u8 visible, then nlayers*nframes cels of w*h bytes ).
 pub fn to_pxf(a: App) -> Vec<u8> {
     let raw = std.bytes.Bytes.new()
-    raw.push_byte(32u8)
-    raw.push_byte(32u8)
+    raw.push_byte(a.w.to_u8())
+    raw.push_byte(a.h.to_u8())
     raw.push_u32_le(a.nframes.to_u32())
     raw.push_u32_le(a.nlayers.to_u32())
     let li = 0u64
@@ -1073,7 +1040,9 @@ pub fn load_pxf(mut a: App, bytes: Vec<u8>) -> bool {
         .Err(_) => return false
     }
     if raw.len() < 10u64 { return false }
-    if raw[0] != 32u8 || raw[1] != 32u8 { return false }
+    let pw = raw[0].to_u64()
+    let ph = raw[1].to_u64()
+    if pw < 8u64 || ph < 8u64 || pw > 64u64 || ph > 64u64 { return false }
     let nf = rd_le32(raw, 2).to_u64()
     let nl = rd_le32(raw, 6).to_u64()
     if nf < 1u64 || nf > 10u64 || nl < 1u64 || nl > 4u64 { return false }
@@ -1098,24 +1067,26 @@ pub fn load_pxf(mut a: App, bytes: Vec<u8>) -> bool {
         at += 1u64
         li += 1
     }
-    let need = nl * nf * 1024u64
+    let need = nl * nf * pw * ph
     if at + need > raw.len() { return false }
     let cels: Vec<Vec<u8>> = []
     let ci = 0u64
     while ci < nl * nf {
         let cel: Vec<u8> = []
         let k = 0u64
-        while k < 1024u64 {
+        while k < pw * ph {
             cel.push(raw[at + k])
             k += 1
         }
-        at += 1024u64
+        at += pw * ph
         cels.push(cel)
         ci += 1
     }
     a.cels = cels
     a.layer_names = names
     a.layer_vis = vis
+    a.w = pw
+    a.h = ph
     a.nframes = nf
     a.nlayers = nl
     a.cur = 0u64
@@ -1151,34 +1122,37 @@ pub fn App.move_frame(mut a: App, d: i64) {
 
 /// Draws a line honouring the brush size and X-symmetry.
 pub fn App.stroke_line(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i64, v: u8) {
+    let w = a.w.to_i64()
+    let h = a.h.to_i64()
+    let wx = w - 1i64
     let n = a.brush.to_i64()
     let dy = 0i64
     while dy < n {
         let dx = 0i64
         while dx < n {
-            draw_line(mut f, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
-            if a.sym {
-                draw_line(mut f, 31i64 - x0 - dx, y0 + dy, 31i64 - x1 - dx, y1 + dy, v)
-            }
+            draw_line(mut f, w, h, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
+            if a.sym { draw_line(mut f, w, h, wx - x0 - dx, y0 + dy, wx - x1 - dx, y1 + dy, v) }
             dx += 1
         }
         dy += 1
     }
 }
 
-/// Rectangle (solid when a.solid) honouring brush size and X-symmetry.
 pub fn App.stroke_rect(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i64, v: u8) {
+    let w = a.w.to_i64()
+    let h = a.h.to_i64()
+    let wx = w - 1i64
     let n = a.brush.to_i64()
     let dy = 0i64
     while dy < n {
         let dx = 0i64
         while dx < n {
             if a.solid {
-                fill_rect(mut f, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
-                if a.sym { fill_rect(mut f, 31i64 - x0 - dx, y0 + dy, 31i64 - x1 - dx, y1 + dy, v) }
+                fill_rect(mut f, w, h, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
+                if a.sym { fill_rect(mut f, w, h, wx - x0 - dx, y0 + dy, wx - x1 - dx, y1 + dy, v) }
             } else {
-                draw_rect(mut f, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
-                if a.sym { draw_rect(mut f, 31i64 - x0 - dx, y0 + dy, 31i64 - x1 - dx, y1 + dy, v) }
+                draw_rect(mut f, w, h, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
+                if a.sym { draw_rect(mut f, w, h, wx - x0 - dx, y0 + dy, wx - x1 - dx, y1 + dy, v) }
             }
             dx += 1
         }
@@ -1186,11 +1160,13 @@ pub fn App.stroke_rect(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i6
     }
 }
 
-/// Ellipse honouring solid, brush size and X-symmetry.
 pub fn App.stroke_ellipse(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i64, v: u8) {
+    let w = a.w.to_i64()
+    let h = a.h.to_i64()
+    let wx = w - 1i64
     if a.solid {
-        fill_ellipse(mut f, x0, y0, x1, y1, v)
-        if a.sym { fill_ellipse(mut f, 31i64 - x0, y0, 31i64 - x1, y1, v) }
+        fill_ellipse(mut f, w, h, x0, y0, x1, y1, v)
+        if a.sym { fill_ellipse(mut f, w, h, wx - x0, y0, wx - x1, y1, v) }
         return
     }
     let n = a.brush.to_i64()
@@ -1198,8 +1174,8 @@ pub fn App.stroke_ellipse(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1:
     while dy < n {
         let dx = 0i64
         while dx < n {
-            draw_ellipse(mut f, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
-            if a.sym { draw_ellipse(mut f, 31i64 - x0 - dx, y0 + dy, 31i64 - x1 - dx, y1 + dy, v) }
+            draw_ellipse(mut f, w, h, x0 + dx, y0 + dy, x1 + dx, y1 + dy, v)
+            if a.sym { draw_ellipse(mut f, w, h, wx - x0 - dx, y0 + dy, wx - x1 - dx, y1 + dy, v) }
             dx += 1
         }
         dy += 1
@@ -1209,29 +1185,32 @@ pub fn App.stroke_ellipse(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1:
 /// Restores every pixel outside the active selection to the pre-stroke snapshot.
 priv fn App.mask_sel(a: App, mut f: Vec<u8>) {
     if !a.has_sel { return }
+    let n = a.w * a.h
     let i = 0u64
-    while i < 1024u64 {
-        let x = (i % 32u64).to_i64()
-        let y = (i / 32u64).to_i64()
+    while i < n {
+        let x = (i % a.w).to_i64()
+        let y = (i / a.w).to_i64()
         let inside = x >= a.sel_x && y >= a.sel_y && x < a.sel_x + a.sel_w && y < a.sel_y + a.sel_h
         if !inside { f[i] = a.snap[i] }
         i += 1
     }
 }
 
-/// Flips the current layer's frame left-right (undoable). With a selection, flips inside it.
+/// Flips the current layer's frame left-right (undoable).
 pub fn App.flip_h(mut a: App) {
     a.push_undo()
     let f = a.cel(a.sel, a.cur)
+    let w = a.w
+    let h = a.h
     let y = 0u64
-    while y < 32u64 {
+    while y < h {
         let x = 0u64
-        while x < 16u64 {
-            let i = y * 32u64 + x
-            let j = y * 32u64 + (31u64 - x)
+        while x < w / 2u64 {
+            let i = y * w + x
+            let jx = y * w + (w - 1u64 - x)
             let t = f[i]
-            f[i] = f[j]
-            f[j] = t
+            f[i] = f[jx]
+            f[jx] = t
             x += 1
         }
         y += 1
@@ -1243,18 +1222,73 @@ pub fn App.flip_h(mut a: App) {
 pub fn App.flip_v(mut a: App) {
     a.push_undo()
     let f = a.cel(a.sel, a.cur)
+    let w = a.w
+    let h = a.h
     let y = 0u64
-    while y < 16u64 {
+    while y < h / 2u64 {
         let x = 0u64
-        while x < 32u64 {
-            let i = y * 32u64 + x
-            let j = (31u64 - y) * 32u64 + x
+        while x < w {
+            let i = y * w + x
+            let jy = (h - 1u64 - y) * w + x
             let t = f[i]
-            f[i] = f[j]
-            f[j] = t
+            f[i] = f[jy]
+            f[jy] = t
             x += 1
         }
         y += 1
     }
     a.set_cel(a.sel, a.cur, move f)
+}
+
+/// Resizes the sprite to w2 x h2, keeping the top-left content (undoable).
+pub fn App.resize(mut a: App, w2: u64, h2: u64) {
+    if w2 < 8u64 || h2 < 8u64 || w2 > 64u64 || h2 > 64u64 { return }
+    if w2 == a.w && h2 == a.h { return }
+    let ow = a.w
+    let oh = a.h
+    a.push_undo()
+    let new_cels: Vec<Vec<u8>> = []
+    let ci = 0u64
+    while ci < a.cels.len() {
+        let old = a.cels.get_cloned(ci) ?? Vec.new<u8>()
+        let nf = Vec.filled(w2 * h2, 0u8)
+        let y = 0u64
+        while y < oh && y < h2 {
+            let x = 0u64
+            while x < ow && x < w2 {
+                nf[y * w2 + x] = old[y * ow + x]
+                x += 1
+            }
+            y += 1
+        }
+        new_cels.push(nf)
+        ci += 1
+    }
+    a.cels = new_cels
+    a.w = w2
+    a.h = h2
+    a.has_sel = false
+}
+
+/// Starts a fresh 1-layer 1-frame sprite of w2 x h2.
+pub fn App.new_doc(mut a: App, w2: u64, h2: u64) {
+    if w2 < 8u64 || h2 < 8u64 || w2 > 64u64 || h2 > 64u64 { return }
+    let cels: Vec<Vec<u8>> = []
+    cels.push(Vec.filled(w2 * h2, 0u8))
+    let names: Vec<str> = []
+    names.push("LAYER 1")
+    let vis: Vec<bool> = []
+    vis.push(true)
+    a.cels = cels
+    a.layer_names = names
+    a.layer_vis = vis
+    a.w = w2
+    a.h = h2
+    a.nframes = 1u64
+    a.nlayers = 1u64
+    a.cur = 0u64
+    a.sel = 0u64
+    a.has_sel = false
+    a.undo.clear()
+    a.redo.clear()
 }

@@ -14,11 +14,11 @@ test "window renders and dispatches paint, undo and frames" {
         ui.dispatch_with(mut scene, mut a, .Paint(0, 10, 10), draw, on)
         ui.dispatch_with(mut scene, mut a, .Paint(1, 14, 10), draw, on)
         ui.dispatch_with(mut scene, mut a, .Paint(2, 14, 10), draw, on)
-        assert get_px(a.cel(0, 0), 12, 10) == 8u8
+        assert get_px(a.cel(0, 0), 32i64, 32i64, 12, 10) == 8u8
         ui.dispatch_with(mut scene, mut a, .Undo, draw, on)
-        assert get_px(a.cel(0, 0), 12, 10) == 0u8
+        assert get_px(a.cel(0, 0), 32i64, 32i64, 12, 10) == 0u8
         ui.dispatch_with(mut scene, mut a, .Redo, draw, on)
-        assert get_px(a.cel(0, 0), 12, 10) == 8u8
+        assert get_px(a.cel(0, 0), 32i64, 32i64, 12, 10) == 8u8
         ui.dispatch_with(mut scene, mut a, .AddFrame, draw, on)
         assert a.nframes == 2u64
         ui.dispatch_with(mut scene, mut a, .Frame(0), draw, on)

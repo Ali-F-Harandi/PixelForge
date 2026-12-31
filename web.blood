@@ -45,7 +45,7 @@ pub fn png_write(handle: u64, mut out: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
     let px = s.model.composite(s.model.cur)
-    let b = pixel.png_bytes(px)
+    let b = pixel.png_bytes(px, s.model.w, s.model.h)
     let n = if b.len() < out.len() { b.len() } else { out.len() }
     let i = 0u64
     while i < n {

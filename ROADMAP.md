@@ -68,7 +68,7 @@ Goal: the application itself looks like a pixel-art tool, not a generic app.
 - [x] Export: current frame PNG, sprite sheet (`spritesheet.png`, frames side by side), PNG sequence (`sprite_N.png`)
 - [x] Open PNG as a sprite: 8-bit RGB/RGBA decode (inflate + PNG filters 0–4), nearest-palette mapping, top-left 32x32
 - [x] FILE row in the UI: PNG · SHEET · SEQ · SAVE PXF · OPEN PXF · OPEN PNG
-- [ ] New sprite dialog (16x16 / 32x32 / 64x64 / custom) + resize canvas (`W`/`H` are still constant 32) — big refactor, next
+- [x] Variable sprite size: `w`/`h` (8–64) on every pixel op, NEW 16/32/64 and RESIZE 16/32/64 buttons, .pxf stores w,h, PNG import keeps the file's size
 - [ ] Project palette stored in the .pxf (currently the fixed PICO-8 palette)
 
 ## Stage 5 — Animation workflow — in progress
