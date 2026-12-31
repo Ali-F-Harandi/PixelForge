@@ -394,3 +394,42 @@ test "gradient tool dithers between colour and BG" {
     assert get_px(a.cel(0, 0), 32i64, 32i64, 0, 0) == 12u8
     assert get_px(a.cel(0, 0), 32i64, 32i64, 31, 0) == 1u8
 }
+
+test "wand selects connected region and clips drawing" {
+    let a = App.new()
+    a.color = 5u8
+    a.begin(1, 1)
+    a.end_stroke()
+    a.begin(6, 6)
+    a.end_stroke()
+    a.tool = 7u8
+    a.sel_mode = 1u8
+    a.begin(1, 1)
+    assert a.has_sel && a.use_mask
+    assert a.sel_x == 1i64 && a.sel_w == 1i64 && a.sel_h == 1i64
+    a.tool = 0u8
+    a.color = 9u8
+    a.begin(6, 6)
+    a.end_stroke()
+    assert get_px(a.cel(0, 0), 32i64, 32i64, 6, 6) == 5u8
+    a.has_sel = false
+    a.use_mask = false
+}
+
+test "lasso builds a mask and clear_sel clears only masked cells" {
+    let a = App.new()
+    a.tool = 7u8
+    a.sel_mode = 2u8
+    a.begin(2, 2)
+    a.move_to(6, 2)
+    a.end_stroke()
+    assert a.has_sel && a.use_mask
+    assert a.sel_x == 2i64 && a.sel_y == 2i64 && a.sel_w == 5i64 && a.sel_h == 1i64
+    assert a.sel_mask[2u64 * 32u64 + 4u64] == 1u8
+    a.color = 4u8
+    a.tool = 0u8
+    a.begin(4, 2)
+    a.end_stroke()
+    a.clear_sel()
+    assert get_px(a.cel(0, 0), 32i64, 32i64, 4, 2) == 0u8
+}

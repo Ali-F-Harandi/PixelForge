@@ -81,4 +81,6 @@ test "swap, hover and help go through on_core" {
     let _ = on_core(mut a, .PanMove(110, 95), ui.Cmds.new<Msg>())
     let _ = on_core(mut a, .PanEnd, ui.Cmds.new<Msg>())
     assert a.pan_x == 10.0 && a.pan_y == -5.0
+    let _ = on_core(mut a, .SelMode(1u8), ui.Cmds.new<Msg>())
+    assert a.sel_mode == 1u8
 }

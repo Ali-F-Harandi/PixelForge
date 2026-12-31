@@ -272,6 +272,9 @@ pub struct App {
     pub moving: bool = false
     pub mv_ox: i64 = 0
     pub mv_oy: i64 = 0
+    pub sel_mode: u8 = 0
+    pub sel_mask: Vec<u8> = []
+    pub use_mask: bool = false
     pub panning: bool = false
     pub pan_x: f32 = 0.0
     pub pan_y: f32 = 0.0
@@ -335,6 +338,9 @@ pub fn App.new() -> App {
         moving: false
         mv_ox: 0
         mv_oy: 0
+        sel_mode: 0u8
+        sel_mask: Vec.new<u8>()
+        use_mask: false
         panning: false
         pan_x: 0.0
         pan_y: 0.0
@@ -436,6 +442,73 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
         return
     }
     if t == 7u8 {
+        if a.sel_mode == 1u8 {
+            if !in_bounds(a.w.to_i64(), a.h.to_i64(), c, r) { return }
+            let cel = a.cel(a.sel, a.cur)
+            let w64 = a.w.to_i64()
+            let h64 = a.h.to_i64()
+            let target = get_px(cel, w64, h64, c, r)
+            let m = Vec.filled(a.w * a.h, 0u8)
+            let stack: Vec<(i64, i64)> = []
+            stack.push((c, r))
+            while true {
+                let (x, y) = stack.pop() ?? break
+                if !in_bounds(w64, h64, x, y) { continue }
+                let i = (y * w64 + x).to_u64()
+                if m[i] != 0u8 { continue }
+                if get_px(cel, w64, h64, x, y) != target { continue }
+                m[i] = 1u8
+                stack.push((x + 1, y))
+                stack.push((x - 1, y))
+                stack.push((x, y + 1))
+                stack.push((x, y - 1))
+            }
+            let minx = 1000i64
+            let miny = 1000i64
+            let maxx = -1i64
+            let maxy = -1i64
+            let k = 0u64
+            while k < a.w * a.h {
+                if m[k] != 0u8 {
+                    let x = (k % a.w).to_i64()
+                    let y = (k / a.w).to_i64()
+                    if x < minx { minx = x }
+                    if y < miny { miny = y }
+                    if x > maxx { maxx = x }
+                    if y > maxy { maxy = y }
+                }
+                k += 1
+            }
+            if maxx >= minx {
+                a.sel_mask = m
+                a.use_mask = true
+                a.has_sel = true
+                a.sel_x = minx
+                a.sel_y = miny
+                a.sel_w = maxx - minx + 1i64
+                a.sel_h = maxy - miny + 1i64
+            }
+            return
+        }
+        if a.sel_mode == 2u8 {
+            if !in_bounds(a.w.to_i64(), a.h.to_i64(), c, r) { return }
+            a.sel_mask = Vec.filled(a.w * a.h, 0u8)
+            a.sel_mask[(r * a.w.to_i64() + c).to_u64()] = 1u8
+            a.use_mask = true
+            a.has_sel = true
+            a.moving = false
+            a.dragging = true
+            a.has_last = true
+            a.sc = c
+            a.sr = r
+            a.lc = c
+            a.lr = r
+            a.sel_x = c
+            a.sel_y = r
+            a.sel_w = 1
+            a.sel_h = 1
+            return
+        }
         if a.has_sel && c >= a.sel_x && c < a.sel_x + a.sel_w && r >= a.sel_y && r < a.sel_y + a.sel_h {
             let before = a.cel(a.sel, a.cur)
             a.snap = before.clone()
@@ -450,6 +523,7 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
             return
         }
         a.moving = false
+        a.use_mask = false
         a.dragging = true
         a.has_last = true
         a.sc = c
@@ -502,6 +576,18 @@ pub fn App.move_to(mut a: App, c: i64, r: i64) {
     if !a.dragging || !a.has_last { return }
     let t = a.tool
     if t == 7u8 {
+        if a.sel_mode == 2u8 && a.dragging {
+            let cc = if c < 0i64 { 0i64 } else if c >= a.w.to_i64() { a.w.to_i64() - 1i64 } else { c }
+            let rr = if r < 0i64 { 0i64 } else if r >= a.h.to_i64() { a.h.to_i64() - 1i64 } else { r }
+            mark_line_mask(mut a.sel_mask, a.w.to_i64(), a.h.to_i64(), a.lc, a.lr, cc, rr)
+            if cc < a.sel_x { a.sel_x = cc }
+            if rr < a.sel_y { a.sel_y = rr }
+            if cc > a.sel_x + a.sel_w - 1i64 { a.sel_w = cc - a.sel_x + 1i64 }
+            if rr > a.sel_y + a.sel_h - 1i64 { a.sel_h = rr - a.sel_y + 1i64 }
+            a.lc = cc
+            a.lr = rr
+            return
+        }
         if a.moving {
             let dx = c - a.sc
             let dy = r - a.sr
@@ -738,14 +824,26 @@ pub fn App.clear_sel(mut a: App) {
     if !a.has_sel || a.sel_w <= 0i64 || a.sel_h <= 0i64 { return }
     a.push_undo()
     let f = a.cel(a.sel, a.cur)
-    let yy = 0i64
-    while yy < a.sel_h {
-        let xx = 0i64
-        while xx < a.sel_w {
-            set_px(mut f, a.w.to_i64(), a.h.to_i64(), a.sel_x + xx, a.sel_y + yy, 0u8)
-            xx += 1
+    let w64 = a.w.to_i64()
+    let h64 = a.h.to_i64()
+    if a.use_mask {
+        let k = 0u64
+        while k < a.w * a.h {
+            if a.sel_mask.get_view(k) is .Some(mv) && mv == 1u8 {
+                set_px(mut f, w64, h64, (k % a.w).to_i64(), (k / a.w).to_i64(), 0u8)
+            }
+            k += 1
         }
-        yy += 1
+    } else {
+        let yy = 0i64
+        while yy < a.sel_h {
+            let xx = 0i64
+            while xx < a.sel_w {
+                set_px(mut f, w64, h64, a.sel_x + xx, a.sel_y + yy, 0u8)
+                xx += 1
+            }
+            yy += 1
+        }
     }
     a.set_cel(a.sel, a.cur, move f)
 }
@@ -1319,7 +1417,7 @@ priv fn App.mask_sel(a: App, mut f: Vec<u8>) {
     while i < n {
         let x = (i % a.w).to_i64()
         let y = (i / a.w).to_i64()
-        let inside = x >= a.sel_x && y >= a.sel_y && x < a.sel_x + a.sel_w && y < a.sel_y + a.sel_h
+        let inside = if a.use_mask { a.sel_mask.get_view(i) is .Some(mv) && mv == 1u8 } else { x >= a.sel_x && y >= a.sel_y && x < a.sel_x + a.sel_w && y < a.sel_y + a.sel_h }
         if !inside { f[i] = a.snap[i] }
         i += 1
     }
@@ -1397,6 +1495,8 @@ pub fn App.resize(mut a: App, w2: u64, h2: u64) {
     a.w = w2
     a.h = h2
     a.has_sel = false
+    a.use_mask = false
+    a.sel_mask = Vec.new<u8>()
 }
 
 /// Starts a fresh 1-layer 1-frame sprite of w2 x h2.
@@ -1444,5 +1544,32 @@ pub fn App.stroke_gradient(a: App, mut f: Vec<u8>, x0: i64, y0: i64, x1: i64, y1
             x += 1
         }
         y += 1
+    }
+}
+
+/// Marks every cell of a Bresenham line in a selection mask (lasso).
+priv fn mark_line_mask(mut m: Vec<u8>, w: i64, h: i64, ax: i64, ay: i64, bx: i64, by: i64) {
+    let x0 = ax
+    let y0 = ay
+    let dx = if bx > x0 { bx - x0 } else { x0 - bx }
+    let sx: i64 = if x0 < bx { 1 } else { -1 }
+    let dy0 = if by > y0 { by - y0 } else { y0 - by }
+    let dy = -dy0
+    let sy: i64 = if y0 < by { 1 } else { -1 }
+    let err = dx + dy
+    loop {
+        if x0 >= 0i64 && y0 >= 0i64 && x0 < w && y0 < h {
+            m[(y0 * w + x0).to_u64()] = 1u8
+        }
+        if x0 == bx && y0 == by { break }
+        let e2 = 2 * err
+        if e2 >= dy {
+            err = err + dy
+            x0 += sx
+        }
+        if e2 <= dx {
+            err = err + dx
+            y0 += sy
+        }
     }
 }

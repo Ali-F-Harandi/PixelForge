@@ -49,6 +49,7 @@ namespace pixel
     PanStart(i32, i32)
     PanMove(i32, i32)
     PanEnd
+    SelMode(u8)
     Noop
 }
 
@@ -317,6 +318,9 @@ priv fn header(mut v: ui.View<Msg>, k: Skin, a: App) {
         v.button_box("bs4", "4", .Fixed(22.0), .Fixed(24.0), if a.brush == 4u8 { bston } else { bst }, .Brush(4u8))
         v.button_box("sym", "SYM", .Fixed(40.0), .Fixed(24.0), if a.sym { bston } else { bst }, .SymToggle)
         v.button_box("solid", "FILL", .Fixed(44.0), .Fixed(24.0), if a.solid { bston } else { bst }, .SolidToggle)
+        v.button_box("sm0", "MRECT", .Fixed(44.0), .Fixed(24.0), if a.sel_mode == 0u8 { bston } else { bst }, .SelMode(0u8))
+        v.button_box("sm1", "WAND", .Fixed(42.0), .Fixed(24.0), if a.sel_mode == 1u8 { bston } else { bst }, .SelMode(1u8))
+        v.button_box("sm2", "LASSO", .Fixed(44.0), .Fixed(24.0), if a.sel_mode == 2u8 { bston } else { bst }, .SelMode(2u8))
     }
 }
 
@@ -818,6 +822,11 @@ pub fn on_core(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
             }
         }
         .PanEnd => a.panning = false
+        .SelMode(m) => {
+            a.sel_mode = m
+            a.has_sel = false
+            a.use_mask = false
+        }
         .Noop => ()
     }
     move cmds
