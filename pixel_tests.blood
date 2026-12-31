@@ -354,3 +354,31 @@ test "flip horizontal and vertical" {
     a.undo_step()
     assert get_px(a.cel(0, 0), 32i64, 32i64, 29, 3) == 5u8
 }
+
+test "drag-move selection with the mouse" {
+    let a = App.new()
+    a.color = 5u8
+    a.begin(1, 1)
+    a.end_stroke()
+    a.tool = 7u8
+    a.begin(1, 1)
+    a.move_to(2, 2)
+    a.end_stroke()
+    a.begin(1, 1)
+    a.move_to(3, 2)
+    a.end_stroke()
+    assert get_px(a.cel(0, 0), 32i64, 32i64, 3, 2) == 5u8
+    assert get_px(a.cel(0, 0), 32i64, 32i64, 1, 1) == 0u8
+    assert a.sel_x == 3i64 && a.sel_y == 2i64
+}
+
+test "palette edit, parse_hex and pxf keeps the palette" {
+    assert parse_hex("#123456") == .Some(0x123456u32)
+    assert parse_hex("nope") == .None
+    let a = App.new()
+    a.pal[8] = 0x123456u32
+    assert hex_pal(a.pal, 8u8) == "#123456"
+    let b = App.new()
+    assert load_pxf(mut b, to_pxf(a))
+    assert b.pal[8] == 0x123456u32
+}

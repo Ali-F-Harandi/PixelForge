@@ -45,6 +45,7 @@ namespace pixel
     FlipV
     NewSize(u8)
     ResizeSize(u8)
+    PalEdit(str)
     Noop
 }
 
@@ -101,7 +102,7 @@ fn skin(light: bool) -> Skin {
 
 /// Paints one sprite row into a canvas band. Cells are horizontal canvas strokes (the browser
 /// renderer draws quads and strokes, not triangles): a checker base row, then the opaque runs.
-priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, ghost: Vec<u8>, row: u64, cols: u64, z: f32, k: Skin) {
+priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, ghost: Vec<u8>, row: u64, cols: u64, z: f32, k: Skin, pal: [u32; 17]) {
     let ymid = z * 0.5
     let total = cols.to_f32() * z
     c.line(ui.canvas.Pt.new(0.0, ymid), ui.canvas.Pt.new(total, ymid), ui.canvas.StrokeStyle { width: z, ink: k.check_a })
@@ -111,7 +112,7 @@ priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, ghost: Vec<u8>, row: u64, c
         if i == 0u8 {
             let g = ghost[row * cols + col]
             if g != 0u8 {
-                let gc = ui.Color.from_rgb(PAL[g.to_u64()], 1.0)
+                let gc = ui.Color.from_rgb(pal[g.to_u64()], 1.0)
                 let x0 = col.to_f32() * z
                 c.line(ui.canvas.Pt.new(x0, ymid), ui.canvas.Pt.new(x0 + z, ymid), ui.canvas.StrokeStyle { width: z, ink: ui.Color.over_srgb(k.check_a, gc, 0.30) })
             } else if ((row + col) & 1u64) != 0u64 {
@@ -128,7 +129,7 @@ priv fn paint_row(mut c: ui.canvas.Ctx, px: Vec<u8>, ghost: Vec<u8>, row: u64, c
             }
             let x0 = start.to_f32() * z
             let x1 = col.to_f32() * z
-            let ink = ui.Color.from_rgb(PAL[i.to_u64()], 1.0)
+            let ink = ui.Color.from_rgb(pal[i.to_u64()], 1.0)
             c.line(ui.canvas.Pt.new(x0, ymid), ui.canvas.Pt.new(x1, ymid), ui.canvas.StrokeStyle { width: z, ink: ink })
         }
     }
@@ -349,8 +350,8 @@ priv fn file_row(mut v: ui.View<Msg>, k: Skin, a: App) {
 
 priv fn tools_col(mut v: ui.View<Msg>, k: Skin, a: App) {
     let cap = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.aligned(9.0, ui.FACE_MONO, .Center) })
-    let fgc = if a.color != 0u8 { ui.Color.from_rgb(PAL[a.color.to_u64()], 1.0) } else { k.panel2 }
-    let bgc = if a.bg != 0u8 { ui.Color.from_rgb(PAL[a.bg.to_u64()], 1.0) } else { k.panel2 }
+    let fgc = if a.color != 0u8 { ui.Color.from_rgb(a.pal[a.color.to_u64()], 1.0) } else { k.panel2 }
+    let bgc = if a.bg != 0u8 { ui.Color.from_rgb(a.pal[a.bg.to_u64()], 1.0) } else { k.panel2 }
     let fg_st = v.style(ui.Style { bg: .Some(fgc), border_w: 2.0, border: .Some(k.text) })
     let bg_st = v.style(ui.Style { bg: .Some(bgc), border_w: 1.0, border: .Some(k.border) })
     v.col("tools", ui.Box { w: .Fixed(44.0), gap: 4.0 }) { mut v =>
@@ -384,7 +385,7 @@ priv fn center_pane(mut v: ui.View<Msg>, k: Skin, a: App, comp: Vec<u8>, ghost: 
                 let row = 0u64
                 while row < a.h {
                     v.canvas("band${row}", ui.Size { w: spw, h: zp }) { mut c, _ =>
-                        paint_row(mut c, comp, ghost, row, a.w, zp, k)
+                        paint_row(mut c, comp, ghost, row, a.w, zp, k, a.pal)
                     }
                     row += 1
                 }
@@ -428,8 +429,12 @@ priv fn side_col(mut v: ui.View<Msg>, k: Skin, a: App, side_w: f32) {
     let ttl = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(10.0, ui.FACE_MONO) })
     let hexs = v.style(ui.Style { color: .Some(k.text), font: ui.Font.aligned(11.0, ui.FACE_MONO, .Left) })
     let tip = v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(10.0, ui.FACE_MONO) })
-    let swc = if a.color != 0u8 { ui.Color.from_rgb(PAL[a.color.to_u64()], 1.0) } else { k.panel2 }
+    let swc = if a.color != 0u8 { ui.Color.from_rgb(a.pal[a.color.to_u64()], 1.0) } else { k.panel2 }
     let cur_style = v.style(ui.Style { bg: .Some(swc), border_w: 1.0, border: .Some(k.text) })
+    let phst = v.style(ui.Style {
+        bg: .Some(k.panel2), border_w: 1.0, border: .Some(k.border), color: .Some(k.text),
+        pad: ui.Insets.xy(4.0, 2.0)
+    })
     let row_sel = v.style(ui.Style {
         bg: .Some(k.accent), hover_bg: .Some(k.accent), border_w: 1.0, border: .Some(k.accent),
         color: .Some(k.accent_ink), font: ui.Font.aligned(10.5, ui.FACE_MONO, .Left)
@@ -454,15 +459,18 @@ priv fn side_col(mut v: ui.View<Msg>, k: Skin, a: App, side_w: f32) {
         v.text("pt", "PALETTE  ", ttl)
         v.row("cur", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
             v.rect("csw", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style: cur_style })
-            v.text("hex", hex_of(a.color), hexs)
+            v.text("hex", hex_pal(a.pal, a.color), hexs)
         }
+        v.field("palhex", "palette hex #rrggbb", hex_pal(a.pal, a.color), ui.FieldSpec {
+            w: .Fill, h: .Fixed(20.0), style: phst, font: .Some(ui.Font.sized(10.5, ui.FACE_MONO))
+        }, |move s| .PalEdit(move s))
         v.grid("pal", ui.Box { gap: 4.0 }, [
             ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0),
         ]) { mut v =>
             let i = 0u64
             while i < 16u64 {
                 let ci = i + 1u64
-                let sw = ui.Color.from_rgb(PAL[ci], 1.0)
+                let sw = ui.Color.from_rgb(a.pal[ci], 1.0)
                 let selc = a.color.to_u64() == ci
                 let st = v.style(ui.Style {
                     bg: .Some(sw), hover_bg: .Some(sw),
@@ -766,6 +774,9 @@ pub fn on_core(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         .FlipV => a.flip_v()
         .NewSize(n) => a.new_doc(n.to_u64(), n.to_u64())
         .ResizeSize(n) => a.resize(n.to_u64(), n.to_u64())
+        .PalEdit(s) => {
+            if parse_hex(s) is .Some(v) { a.pal[a.color.to_u64()] = v }
+        }
         .Noop => ()
     }
     move cmds
@@ -797,7 +808,7 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> ne
     match msg {
         .Save => {
             let p = out_path(a, "sprite.png")
-            a.status = saved_msg(write_bytes(p, png_bytes(a.composite(a.cur), a.w, a.h)), p)
+            a.status = saved_msg(write_bytes(p, png_bytes_pal(a.composite(a.cur), a.w, a.h, a.pal)), p)
             move cmds
         }
         .ExportSheet => {
@@ -837,7 +848,7 @@ fn export_seq(a: App) -> bool needs { std.sys.Fs } {
     let f = 0u64
     while f < a.nframes {
         let px = a.composite(f)
-        let b = png_bytes(px, a.w, a.h)
+        let b = png_bytes_pal(px, a.w, a.h, a.pal)
         let name: str = "sprite_"
         name.push(std.text.show(f + 1u64))
         name.push(".png")
@@ -858,7 +869,7 @@ fn open_png(mut a: App) -> bool needs { std.sys.Fs } {
     let b = std.sys.Fs.read(p) catch { std.sys.IoError { .. } => return false }
     let .Some((w, h, rgba)) = decode_png(b) else { return false }
     if w < 8u64 || h < 8u64 || w > 64u64 || h > 64u64 { return false }
-    let idx = rgba_to_indices(w, h, rgba)
+    let idx = rgba_to_indices_pal(a.pal, w, h, rgba)
     a.load_indices(w, h, idx)
     true
 }

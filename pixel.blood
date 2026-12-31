@@ -178,8 +178,12 @@ pub fn flood_fill(mut px: Vec<u8>, w: i64, h: i64, sx: i64, sy: i64, v: u8) {
 
 /// `#RRGGBB` for a palette slot, or `transparent` for slot 0.
 pub fn hex_of(i: u8) -> str {
+    hex_pal(PAL, i)
+}
+
+pub fn hex_pal(pal: [u32; 17], i: u8) -> str {
     if i == 0u8 { return "transparent" }
-    let c = PAL[i.to_u64()]
+    let c = pal[i.to_u64()]
     let rgb: [u8; 3] = [
         ((c >> 16) & 0xFF).to_u8(),
         ((c >> 8) & 0xFF).to_u8(),
@@ -204,6 +208,10 @@ priv fn png_chunk(mut out: std.bytes.Bytes, kind: str, data: Vec<u8>) {
 /// Encodes a palette-indexed image (w x h) as an RGBA PNG.
 pub fn png_bytes(px: Vec<u8>, w: u64, h: u64) -> Vec<u8> {
     png_rgba(w, h, rgba_of(px))
+}
+
+pub fn png_bytes_pal(px: Vec<u8>, w: u64, h: u64, pal: [u32; 17]) -> Vec<u8> {
+    png_rgba(w, h, rgba_of_pal(pal, px))
 }
 
 /// Whole-document snapshot kept on the undo stack (layers x frames, names, visibility).
@@ -260,6 +268,10 @@ pub struct App {
     pub sym: bool = false
     pub solid: bool = false
     pub zoom: u8 = 0
+    pub pal: [u32; 17] = PAL
+    pub moving: bool = false
+    pub mv_ox: i64 = 0
+    pub mv_oy: i64 = 0
 }
 
 pub const TOOL_NAMES: [str; 8] = ["PENCIL ", "ERASER ", "FILL ", "PICKER ", "LINE ", "RECT ", "ELLIPSE ", "SELECT "]
@@ -314,6 +326,10 @@ pub fn App.new() -> App {
         sym: false
         solid: false
         zoom: 0u8
+        pal: PAL
+        moving: false
+        mv_ox: 0
+        mv_oy: 0
     }
 }
 
@@ -410,6 +426,20 @@ pub fn App.begin(mut a: App, c: i64, r: i64) {
         return
     }
     if t == 7u8 {
+        if a.has_sel && c >= a.sel_x && c < a.sel_x + a.sel_w && r >= a.sel_y && r < a.sel_y + a.sel_h {
+            let before = a.cel(a.sel, a.cur)
+            a.snap = before.clone()
+            a.push_undo()
+            a.moving = true
+            a.dragging = true
+            a.has_last = true
+            a.sc = c
+            a.sr = r
+            a.mv_ox = a.sel_x
+            a.mv_oy = a.sel_y
+            return
+        }
+        a.moving = false
         a.dragging = true
         a.has_last = true
         a.sc = c
@@ -461,6 +491,48 @@ pub fn App.move_to(mut a: App, c: i64, r: i64) {
     if !a.dragging || !a.has_last { return }
     let t = a.tool
     if t == 7u8 {
+        if a.moving {
+            let dx = c - a.sc
+            let dy = r - a.sr
+            let nx = a.mv_ox + dx
+            let ny = a.mv_oy + dy
+            let f = a.snap.clone()
+            let w64 = a.w.to_i64()
+            let h64 = a.h.to_i64()
+            let buf: Vec<u8> = []
+            let yy = 0i64
+            while yy < a.sel_h {
+                let xx = 0i64
+                while xx < a.sel_w {
+                    buf.push(get_px(a.snap, w64, h64, a.mv_ox + xx, a.mv_oy + yy))
+                    xx += 1
+                }
+                yy += 1
+            }
+            let cy = 0i64
+            while cy < a.sel_h {
+                let cx = 0i64
+                while cx < a.sel_w {
+                    set_px(mut f, w64, h64, a.mv_ox + cx, a.mv_oy + cy, 0u8)
+                    cx += 1
+                }
+                cy += 1
+            }
+            let wy = 0i64
+            while wy < a.sel_h {
+                let wx = 0i64
+                while wx < a.sel_w {
+                    let v = buf[(wy * a.sel_w + wx).to_u64()]
+                    if v != 0u8 { set_px(mut f, w64, h64, nx + wx, ny + wy, v) }
+                    wx += 1
+                }
+                wy += 1
+            }
+            a.set_cel(a.sel, a.cur, move f)
+            a.sel_x = nx
+            a.sel_y = ny
+            return
+        }
         let wm = a.w.to_i64() - 1i64
         let hm = a.h.to_i64() - 1i64
         let cc = if c < 0i64 { 0i64 } else if c > wm { wm } else { c }
@@ -503,6 +575,7 @@ pub fn App.end_stroke(mut a: App) {
     if !a.dragging { return }
     a.dragging = false
     a.has_last = false
+    a.moving = false
 }
 
 pub fn App.undo_step(mut a: App) {
@@ -735,8 +808,27 @@ pub fn App.nudge_sel(mut a: App, dx: i64, dy: i64) {
     a.sel_y = ny
 }
 
-/// RGBA bytes for a palette-indexed buffer (transparent stays (0,0,0,0)).
-pub fn rgba_of(px: Vec<u8>) -> Vec<u8> {
+/// Parses "#RRGGBB" (or "RRGGBB") into a 24-bit colour.
+pub fn parse_hex(s: str) -> Option<u32> {
+    let t = s.trim()
+    let start = if t.starts_with("#") { 1u64 } else { 0u64 }
+    if t.len() != start + 6u64 { return .None }
+    let v: u32 = 0u32
+    let i = start
+    while i < t.len() {
+        let c = t.byte(i)
+        let d: u32 = if c >= '0' && c <= '9' { (c - '0').to_u32() }
+            else if c >= 'a' && c <= 'f' { (c - 'a' + 10u8).to_u32() }
+            else if c >= 'A' && c <= 'F' { (c - 'A' + 10u8).to_u32() }
+            else { return .None }
+        v = v * 16u32 + d
+        i += 1
+    }
+    .Some(v)
+}
+
+/// RGBA bytes for a palette-indexed buffer using \`pal\`.
+pub fn rgba_of_pal(pal: [u32; 17], px: Vec<u8>) -> Vec<u8> {
     let out: Vec<u8> = []
     let i = 0u64
     while i < px.len() {
@@ -747,7 +839,7 @@ pub fn rgba_of(px: Vec<u8>) -> Vec<u8> {
             out.push(0u8)
             out.push(0u8)
         } else {
-            let c = PAL[v.to_u64()]
+            let c = pal[v.to_u64()]
             out.push(((c >> 16) & 0xFF).to_u8())
             out.push(((c >> 8) & 0xFF).to_u8())
             out.push((c & 0xFF).to_u8())
@@ -756,6 +848,11 @@ pub fn rgba_of(px: Vec<u8>) -> Vec<u8> {
         i += 1
     }
     out
+}
+
+/// RGBA bytes with the default palette.
+pub fn rgba_of(px: Vec<u8>) -> Vec<u8> {
+    rgba_of_pal(PAL, px)
 }
 
 /// General RGBA PNG encoder for w x h pixels (row-major RGBA bytes).
@@ -800,7 +897,7 @@ pub fn spritesheet_rgba(a: App) -> Vec<u8> {
         while i < cell {
             let v = comp[i]
             if v != 0u8 {
-                let c = PAL[v.to_u64()]
+                let c = a.pal[v.to_u64()]
                 let o = (f * cell + i) * 4u64
                 out[o] = ((c >> 16) & 0xFF).to_u8()
                 out[o + 1u64] = ((c >> 8) & 0xFF).to_u8()
@@ -934,6 +1031,10 @@ pub fn decode_png(bytes: Vec<u8>) -> Option<(u64, u64, Vec<u8>)> {
 
 /// Maps RGBA pixels to the nearest palette slot (alpha < 128 becomes transparent).
 pub fn rgba_to_indices(w: u64, h: u64, rgba: Vec<u8>) -> Vec<u8> {
+    rgba_to_indices_pal(PAL, w, h, rgba)
+}
+
+pub fn rgba_to_indices_pal(pal: [u32; 17], w: u64, h: u64, rgba: Vec<u8>) -> Vec<u8> {
     let out: Vec<u8> = Vec.filled(w * h, 0u8)
     let n = w * h
     let i = 0u64
@@ -947,7 +1048,7 @@ pub fn rgba_to_indices(w: u64, h: u64, rgba: Vec<u8>) -> Vec<u8> {
             let bestd: i32 = 999999
             let ci = 1u64
             while ci <= 16u64 {
-                let c = PAL[ci]
+                let c = pal[ci]
                 let dr = r - ((c >> 16) & 0xFF).to_i32()
                 let dg = g - ((c >> 8) & 0xFF).to_i32()
                 let db = b - (c & 0xFF).to_i32()
@@ -1000,6 +1101,11 @@ pub fn to_pxf(a: App) -> Vec<u8> {
     let raw = std.bytes.Bytes.new()
     raw.push_byte(a.w.to_u8())
     raw.push_byte(a.h.to_u8())
+    let pi = 0u64
+    while pi < 17u64 {
+        raw.push_u32_le(a.pal[pi])
+        pi += 1
+    }
     raw.push_u32_le(a.nframes.to_u32())
     raw.push_u32_le(a.nlayers.to_u32())
     let li = 0u64
@@ -1019,7 +1125,7 @@ pub fn to_pxf(a: App) -> Vec<u8> {
     }
     let z = std.compress.deflate.deflate_zlib(raw.into_vec())
     let out = std.bytes.Bytes.new()
-    out.push_bytes([0x50u8, 0x46, 0x58, 0x31])
+    out.push_bytes([0x50u8, 0x46, 0x58, 0x32])
     out.push_bytes(z)
     out.into_vec()
 }
@@ -1027,7 +1133,7 @@ pub fn to_pxf(a: App) -> Vec<u8> {
 /// Loads a .pxf project into the document. Returns false when the bytes are not a valid project.
 pub fn load_pxf(mut a: App, bytes: Vec<u8>) -> bool {
     if bytes.len() < 10u64 { return false }
-    if bytes[0] != 0x50u8 || bytes[1] != 0x46u8 || bytes[2] != 0x58u8 || bytes[3] != 0x31u8 { return false }
+    if bytes[0] != 0x50u8 || bytes[1] != 0x46u8 || bytes[2] != 0x58u8 || bytes[3] != 0x32u8 { return false }
     let zb: Vec<u8> = []
     let zi = 4u64
     while zi < bytes.len() {
@@ -1043,10 +1149,17 @@ pub fn load_pxf(mut a: App, bytes: Vec<u8>) -> bool {
     let pw = raw[0].to_u64()
     let ph = raw[1].to_u64()
     if pw < 8u64 || ph < 8u64 || pw > 64u64 || ph > 64u64 { return false }
-    let nf = rd_le32(raw, 2).to_u64()
-    let nl = rd_le32(raw, 6).to_u64()
+    if raw.len() < 78u64 { return false }
+    let pal: [u32; 17] = [0u32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let pi = 0u64
+    while pi < 17u64 {
+        pal[pi] = rd_le32(raw, 2u64 + pi * 4u64)
+        pi += 1
+    }
+    let nf = rd_le32(raw, 70).to_u64()
+    let nl = rd_le32(raw, 74).to_u64()
     if nf < 1u64 || nf > 10u64 || nl < 1u64 || nl > 4u64 { return false }
-    let at = 10u64
+    let at = 78u64
     let names: Vec<str> = []
     let vis: Vec<bool> = []
     let li = 0u64
@@ -1087,6 +1200,7 @@ pub fn load_pxf(mut a: App, bytes: Vec<u8>) -> bool {
     a.layer_vis = vis
     a.w = pw
     a.h = ph
+    a.pal = pal
     a.nframes = nf
     a.nlayers = nl
     a.cur = 0u64
